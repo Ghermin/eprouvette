@@ -1,0 +1,23 @@
+# Bored Dev Playground
+
+Ce projet fait partie du Bored Dev Playground : https://ghermin.github.io/ (repo `Ghermin/Ghermin.github.io`, en local `../bored-dev-playground`).
+Sa page GitHub (`index.html` (la page est l'appli elle-même)) suit le kit commun du playground.
+
+Avant de modifier la page ou le style, se demander si le changement est local ou global :
+
+- **Global** (bandeau, cartes, boutons, puces, pied de page, couleurs neutres, comportement clair / sombre…) : ne pas le faire ici. `css/playground.css` est une copie de `kit/playground.css` du playground : modifier le kit là-bas, lancer `sh kit/sync.sh`, puis commiter dans chaque projet.
+- **Local** (couleurs du projet) : le faire dans la page, en redéfinissant les variables `--pg-*` après le kit.
+- Si le nom, la description, les tags, l'icône ou l'adresse du projet changent, mettre à jour sa carte dans `index.html` du playground.
+- Icônes (favicons, icônes Android, logo de la page) : générées par le playground à partir de `brand/icons/eprouvette.svg` (`node build.js eprouvette` dans `brand/`). Ne pas les redessiner ici : modifier le SVG là-bas, relancer, puis commiter dans les deux repos.
+
+À garder sur la page : le bandeau `pg-strip` qui ramène au playground, le thème clair / sombre automatique, le responsive (pas de défilement horizontal sur mobile), les 2 polices du playground et aucune autre (Bricolage Grotesque via `--pg-font` du kit, JetBrains Mono via `--pg-mono`), les couleurs du dégradé de son icône (`--pg-accent` / `--pg-accent-2`) sans autre couleur décorative.
+
+Le bandeau est caché dans l'appli Android et la PWA installée ; si les fichiers du kit changent, augmenter `CACHE` dans `sw.js`.
+
+## Propre à ce projet
+
+- Mobile uniquement : pas de version bureau ni Windows. La page est l'appli (PWA) ; `android/` l'embarque telle quelle dans une WebView.
+- `js/color.js` (mesure) et `js/tests.js` (échelles JBL) n'ont pas de DOM et se testent avec `node tools/test.js` : le lancer après chaque changement de la lecture.
+- Lecture « sur la carte » : la couleur du flacon est comparée aux cases de la même photo, jamais à des couleurs enregistrées. Les couleurs de `js/tests.js` ne servent qu'à l'affichage et à la lecture sans carte (pH 3,0–10, O₂).
+- Nouvelle version : `versionCode` / `versionName` dans `android/app/build.gradle.kts`, `APP_VERSION` dans `js/app.js`, `CACHE` dans `sw.js`, puis `tools/publish-apk.ps1 -Notes "…"`, commit et push.
+- JBL est une marque de son propriétaire : garder la mention « projet indépendant » et ne reprendre ni logo ni visuel de la marque.

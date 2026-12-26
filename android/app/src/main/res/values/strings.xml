@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Éprouvette</string>
+    <string name="timer_channel">Minuteur</string>
+    <string name="timer_channel_desc">Prévient quand le temps d\'attente d\'un test est écoulé.</string>
+    <string name="timer_title">Éprouvette</string>
+</resources>

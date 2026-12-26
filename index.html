@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <!-- CSP : seuls nos fichiers s'exécutent, aucun script dans la page. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https://ghermin.github.io; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f3f6f5" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0c1110" media="(prefers-color-scheme: dark)">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Éprouvette">
+    <title>Éprouvette : les tests d'eau d'aquarium lus par l'appareil photo</title>
+    <meta name="description" content="Lit les tests en gouttes JBL de l'eau d'aquarium avec l'appareil photo du téléphone : pose le flacon sur la carte de couleurs, l'appli entoure la case qui correspond. Nitrates, nitrites, pH, phosphates… avec minuteur et suivi des mesures. Tout reste sur l'appareil.">
+    <link rel="canonical" href="https://ghermin.github.io/eprouvette/">
+    <meta property="og:title" content="Éprouvette">
+    <meta property="og:description" content="Les tests d'eau d'aquarium JBL, lus par l'appareil photo du téléphone.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://ghermin.github.io/eprouvette/">
+    <meta property="og:image" content="https://ghermin.github.io/eprouvette/og.png">
+    <meta property="og:image:width" content="1280">
+    <meta property="og:image:height" content="640">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./css/playground.css">
+    <link rel="stylesheet" href="./css/app.css">
+    <!-- Avant le rendu : marque l'appli Android et la PWA installée (bandeau du playground caché). -->
+    <script src="./js/boot.js"></script>
+</head>
+<body>
+    <nav class="pg-strip" aria-label="Bored Dev Playground">
+      <div class="pg-strip__in">
+        <a class="pg-strip__home" href="https://ghermin.github.io/">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="pg-logo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c5cff"/><stop offset="1" stop-color="#ff6b6b"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#pg-logo)"/><path d="M14 27h14M36 27h14" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/><path d="M16 27a5 5 0 0 0 10 0zM38 27a5 5 0 0 0 10 0z" fill="#fff"/><rect x="24" y="41" width="16" height="4.5" rx="2.25" fill="#fff"/></svg>
+          <b>bored dev playground</b><span class="pg-strip__crumb">/ eprouvette</span>
+        </a>
+        <a class="pg-strip__all" href="https://ghermin.github.io/">tous les projets <span aria-hidden="true">→</span></a>
+      </div>
+    </nav>
+
+    <div class="app">
+        <header class="top" data-top>
+            <img class="top__logo" src="./icons/icon.svg" alt="" width="34" height="34">
+            <h1>Éprouvette</h1>
+            <span class="top__sub" data-top-sub></span>
+        </header>
+
+        <main>
+            <!-- Accueil : état de l'eau et choix du test -->
+            <section class="view" data-view="home">
+                <div class="hero" data-hero></div>
+                <div class="timer-banner" data-timer-banner hidden></div>
+                <h2 class="sec">Lire un test</h2>
+                <ul class="tiles" data-tiles role="list"></ul>
+                <p class="hint" data-tiles-hint hidden>Tous les tests sont masqués. Rends-toi dans Réglages → Mes tests.</p>
+                <p class="sig"><a class="pg-sig" href="https://ghermin.github.io/">un projet du bored dev playground</a></p>
+            </section>
+
+            <!-- Suivi : l'historique de chaque test -->
+            <section class="view" data-view="track" hidden>
+                <h2 class="sec sec--first">Suivi</h2>
+                <div data-track></div>
+            </section>
+
+            <!-- Réglages -->
+            <section class="view" data-view="settings" hidden>
+                <h2 class="sec sec--first">Mes tests</h2>
+                <div class="card card--list" data-my-tests></div>
+                <p class="hint">Décoche les tests que tu n'as pas : ils disparaissent de l'accueil.</p>
+
+                <h2 class="sec">Étalonnage</h2>
+                <div class="card">
+                    <p>Avec la carte JBL sous le flacon, rien à régler : l'appli compare dans la même photo. Les tests lus <strong>sans la carte</strong> (flacon seul sur du blanc) demandent un étalonnage : ouvre le test, menu ⋮, « Étalonner ».</p>
+                    <p class="meta" data-calib-summary></p>
+                </div>
+
+                <h2 class="sec">Données</h2>
+                <div class="card">
+                    <p class="meta" data-storage-info></p>
+                    <div class="btn-col">
+                        <button type="button" class="btn" data-action="export">Exporter une sauvegarde</button>
+                        <button type="button" class="btn" data-action="import">Importer une sauvegarde</button>
+                        <button type="button" class="btn btn--danger" data-action="wipe">Tout effacer</button>
+                    </div>
+                    <input type="file" accept="application/json,.json" data-import-input hidden>
+                </div>
+
+                <h2 class="sec">Application</h2>
+                <div class="card" data-update-card hidden>
+                    <p data-update-text></p>
+                    <div class="progress" data-update-bar hidden><span></span></div>
+                    <div class="btn-col">
+                        <button type="button" class="btn btn--primary" data-action="update-install" hidden>Mettre à jour</button>
+                        <button type="button" class="btn" data-action="update-check">Chercher une mise à jour</button>
+                    </div>
+                </div>
+                <div class="card" data-web-card hidden>
+                    <p>Sur Android, l'application s'installe et se met à jour toute seule, et le minuteur sonne même téléphone verrouillé.</p>
+                    <div class="btn-col">
+                        <a class="btn btn--primary" href="./dist/eprouvette.apk" download>Télécharger l'application Android (APK)</a>
+                    </div>
+                </div>
+                <div class="card">
+                    <p class="meta">Version <span data-app-version></span></p>
+                    <p class="meta">Éprouvette est un projet indépendant, sans lien avec JBL. Les valeurs lues et les repères sont indicatifs : en cas de doute, compare avec ta carte de couleurs.</p>
+                    <p class="meta"><a href="https://github.com/Ghermin/eprouvette">Code source sur GitHub</a></p>
+                </div>
+                <p class="sig"><a class="pg-sig" href="https://ghermin.github.io/">un projet du bored dev playground</a></p>
+            </section>
+
+            <!-- Un test : lecture à l'appareil photo ou comptage de gouttes -->
+            <section class="view view--test" data-view="test" hidden>
+                <header class="bar">
+                    <button type="button" class="icon-btn" data-action="back" aria-label="Retour">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+                    </button>
+                    <div class="bar__title">
+                        <strong data-test-name></strong>
+                        <span data-test-sub></span>
+                    </div>
+                    <button type="button" class="icon-btn" data-action="test-menu" aria-label="Options du test">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="2.8"/></svg>
+                    </button>
+                </header>
+
+                <!-- Lecture par l'appareil photo -->
+                <div data-mode="color" hidden>
+                    <div class="cam" data-cam>
+                        <video data-video playsinline muted autoplay></video>
+                        <svg class="cam__card" data-card viewBox="0 0 640 400" aria-hidden="true" hidden></svg>
+                        <svg class="cam__aim" data-aim viewBox="0 0 100 100" aria-hidden="true">
+                            <circle class="cam__ring" cx="50" cy="50" r="30.5"/>
+                            <circle class="cam__dot-bg" cx="50" cy="50" r="6.6"/>
+                            <circle class="cam__dot" cx="50" cy="50" r="6.6"/>
+                        </svg>
+                        <p class="cam__tip" data-cam-tip></p>
+                        <div class="cam__tools">
+                            <button type="button" class="cam__tool" data-action="torch" aria-pressed="false" aria-label="Lampe" hidden>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v4l-2 3v10a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V10L8 7zM8 7h8M12 13v2"/></svg>
+                            </button>
+                            <button type="button" class="cam__tool cam__tool--text" data-action="zoom" aria-label="Zoom" hidden>1×</button>
+                        </div>
+                        <div class="cam__off" data-cam-off hidden>
+                            <p data-cam-off-text></p>
+                            <button type="button" class="btn btn--primary" data-action="cam-retry">Réessayer</button>
+                        </div>
+                    </div>
+
+                    <div class="read" data-read>
+                        <div class="read__main">
+                            <span class="read__swatch" data-read-swatch></span>
+                            <div class="read__val">
+                                <span class="read__num" data-read-num>–</span>
+                                <span class="read__unit" data-read-unit></span>
+                            </div>
+                            <span class="read__state" data-read-state></span>
+                        </div>
+                        <div class="scale" data-scale></div>
+                        <p class="read__msg" data-read-msg></p>
+                    </div>
+
+                    <div class="actions" data-actions-read>
+                        <button type="button" class="btn btn--primary btn--big" data-action="save-read" disabled>Enregistrer la mesure</button>
+                        <button type="button" class="btn" data-action="retake" hidden>Reprendre la photo</button>
+                        <div class="btn-row">
+                            <button type="button" class="btn btn--soft" data-action="timer">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5l3 2M9 2.5h6M12 5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/></svg>
+                                <span data-timer-label>Minuteur</span>
+                            </button>
+                            <button type="button" class="btn btn--soft" data-action="manual">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>
+                                <span>À la main</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="actions" data-actions-calib hidden>
+                        <p class="calib__step" data-calib-step></p>
+                        <div class="calib__dots" data-calib-dots></div>
+                        <button type="button" class="btn btn--primary btn--big" data-action="calib-capture" disabled>Capturer cette case</button>
+                        <div class="btn-row">
+                            <button type="button" class="btn btn--soft" data-action="calib-skip">Passer</button>
+                            <button type="button" class="btn btn--soft" data-action="calib-done">Terminer</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Comptage de gouttes -->
+                <div data-mode="drops" hidden>
+                    <div class="drops">
+                        <p class="drops__how" data-drops-how></p>
+                        <button type="button" class="drops__btn" data-action="drop" aria-label="Ajouter une goutte">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3.2 4 6 7.2 6 10.5a6 6 0 0 1-12 0c0-3.3 2.8-6.5 6-10.5z"/></svg>
+                            <span class="drops__count" data-drops-count>0</span>
+                            <span class="drops__lbl">goutte</span>
+                        </button>
+                        <p class="drops__val"><span data-drops-val>–</span></p>
+                        <p class="read__msg" data-drops-msg></p>
+                    </div>
+                    <div class="actions">
+                        <button type="button" class="btn btn--primary btn--big" data-action="save-drops" disabled>Enregistrer la mesure</button>
+                        <div class="btn-row">
+                            <button type="button" class="btn btn--soft" data-action="drop-undo">Retirer une goutte</button>
+                            <button type="button" class="btn btn--soft" data-action="drop-reset">Remettre à zéro</button>
+                        </div>
+                    </div>
+                </div>
+
+                <details class="how" data-how>
+                    <summary>Comment faire</summary>
+                    <ol data-how-list></ol>
+                </details>
+
+                <h2 class="sec">Dernières mesures</h2>
+                <div data-test-history></div>
+            </section>
+        </main>
+
+        <nav class="tabs" data-tabs aria-label="Navigation principale">
+            <button type="button" data-nav="home" aria-current="page">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3h7M9.5 3v10.5a2.5 2.5 0 0 0 5 0V3M5 21h14"/></svg>
+                Mesurer
+            </button>
+            <button type="button" data-nav="track">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M7.5 15l3.5-4 3 2.5 4.5-6"/></svg>
+                Suivi
+            </button>
+            <button type="button" data-nav="settings">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h7M16 17h3M16 5v4M9 10v4M14 15v4"/></svg>
+                Réglages
+            </button>
+        </nav>
+    </div>
+
+    <div class="backdrop" data-backdrop hidden></div>
+    <div class="sheet" data-sheet role="dialog" aria-modal="true" hidden>
+        <div class="sheet__grip" aria-hidden="true"></div>
+        <div data-sheet-body></div>
+    </div>
+    <div class="toast" data-toast role="status" aria-live="polite" hidden></div>
+
+    <script src="./js/color.js"></script>
+    <script src="./js/tests.js"></script>
+    <script src="./js/native.js"></script>
+    <script src="./js/app.js"></script>
+</body>
+</html>
