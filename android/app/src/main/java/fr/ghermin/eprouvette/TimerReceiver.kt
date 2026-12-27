@@ -11,11 +11,15 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
-/** Minuteur du temps d'attente d'un test : une alarme à l'heure juste, puis une notification qui sonne. */
+/**
+ * Minuteur du temps d'attente d'un test : une alarme à l'heure juste, puis une notification qui sonne.
+ * Un emplacement (slot) par test : plusieurs tests peuvent attendre en même temps.
+ */
 class TimerReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val text = intent.getStringExtra(EXTRA_TEXT) ?: return
+        val slot = intent.getIntExtra(EXTRA_SLOT, 1)
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         val open = PendingIntent.getActivity(
             context, 0,
@@ -34,7 +38,7 @@ class TimerReceiver : BroadcastReceiver() {
             .setContentIntent(open)
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            NotificationManagerCompat.from(context).notify(slot, notification)
         } catch (e: SecurityException) {
             // notifications refusées entre-temps
         }
@@ -42,8 +46,9 @@ class TimerReceiver : BroadcastReceiver() {
 
     companion object {
         private const val CHANNEL = "minuteur"
-        private const val NOTIFICATION_ID = 1
+        const val MAX_SLOT = 50
         private const val EXTRA_TEXT = "text"
+        private const val EXTRA_SLOT = "slot"
 
         fun ensureChannel(context: Context) {
             val channel = NotificationChannel(CHANNEL, context.getString(R.string.timer_channel), NotificationManager.IMPORTANCE_HIGH)
@@ -52,28 +57,28 @@ class TimerReceiver : BroadcastReceiver() {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
 
-        private fun pending(context: Context, text: String?): PendingIntent =
+        private fun pending(context: Context, slot: Int, text: String?): PendingIntent =
             PendingIntent.getBroadcast(
-                context, 0,
-                Intent(context, TimerReceiver::class.java).putExtra(EXTRA_TEXT, text),
+                context, slot,
+                Intent(context, TimerReceiver::class.java).putExtra(EXTRA_TEXT, text).putExtra(EXTRA_SLOT, slot),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-        fun schedule(context: Context, text: String, seconds: Int) {
+        fun schedule(context: Context, slot: Int, text: String, seconds: Int) {
             val alarms = context.getSystemService(AlarmManager::class.java)
             val at = System.currentTimeMillis() + seconds * 1000L
             val exact = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
             try {
-                if (exact) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, text))
-                else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, text))
+                if (exact) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, slot, text))
+                else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, slot, text))
             } catch (e: SecurityException) {
-                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, text))
+                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, slot, text))
             }
         }
 
-        fun cancel(context: Context) {
-            context.getSystemService(AlarmManager::class.java).cancel(pending(context, null))
-            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+        fun cancel(context: Context, slot: Int) {
+            context.getSystemService(AlarmManager::class.java).cancel(pending(context, slot, null))
+            NotificationManagerCompat.from(context).cancel(slot)
         }
     }
 }

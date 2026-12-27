@@ -37,9 +37,9 @@ class Bridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
-    fun startTimer(text: String, seconds: Int): String {
-        if (seconds <= 0 || seconds > 3600) return "error"
-        TimerReceiver.schedule(activity, text.take(120), seconds)
+    fun startTimer(slot: Int, text: String, seconds: Int): String {
+        if (slot !in 1..TimerReceiver.MAX_SLOT || seconds <= 0 || seconds > 3600) return "error"
+        TimerReceiver.schedule(activity, slot, text.take(120), seconds)
         if (!NotificationManagerCompat.from(activity).areNotificationsEnabled()) {
             activity.runOnUiThread { activity.requestNotificationPermission() }
             return "permission"
@@ -48,8 +48,8 @@ class Bridge(private val activity: MainActivity) {
     }
 
     @JavascriptInterface
-    fun cancelTimer() {
-        TimerReceiver.cancel(activity)
+    fun cancelTimer(slot: Int) {
+        if (slot in 1..TimerReceiver.MAX_SLOT) TimerReceiver.cancel(activity, slot)
     }
 
     @JavascriptInterface

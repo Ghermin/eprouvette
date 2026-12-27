@@ -11,7 +11,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Éprouvette">
     <title>Éprouvette : les tests d'eau d'aquarium lus par l'appareil photo</title>
-    <meta name="description" content="Lit les tests en gouttes JBL de l'eau d'aquarium avec l'appareil photo du téléphone : pose le flacon sur la carte de couleurs, l'appli entoure la case qui correspond. Nitrates, nitrites, pH, phosphates… avec minuteur et suivi des mesures. Tout reste sur l'appareil.">
+    <meta name="description" content="Lit les tests en gouttes JBL de l'eau d'aquarium avec l'appareil photo du téléphone : pose le flacon sur la carte de couleurs, l'appli entoure la case qui correspond. Nitrates, nitrites, pH, phosphates… guidé pas à pas, avec minuteur et suivi des mesures. Tout reste sur l'appareil.">
     <link rel="canonical" href="https://ghermin.github.io/eprouvette/">
     <meta property="og:title" content="Éprouvette">
     <meta property="og:description" content="Les tests d'eau d'aquarium JBL, lus par l'appareil photo du téléphone.">
@@ -48,17 +48,19 @@
         <header class="top" data-top>
             <img class="top__logo" src="./icons/icon.svg" alt="" width="34" height="34">
             <h1>Éprouvette</h1>
-            <span class="top__sub" data-top-sub></span>
+            <button type="button" class="icon-btn" data-nav="settings" aria-label="Réglages">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h7M16 17h3M16 5v4M9 10v4M14 15v4"/></svg>
+            </button>
         </header>
 
         <main>
-            <!-- Accueil : état de l'eau et choix du test -->
+            <!-- Accueil : état de l'eau, ce qui est en cours, choix du test -->
             <section class="view" data-view="home">
                 <div class="hero" data-hero></div>
-                <div class="timer-banner" data-timer-banner hidden></div>
-                <h2 class="sec">Lire un test</h2>
+                <div data-now></div>
+                <h2 class="sec">Quel test fais-tu ?</h2>
                 <ul class="tiles" data-tiles role="list"></ul>
-                <p class="hint" data-tiles-hint hidden>Tous les tests sont masqués. Rends-toi dans Réglages → Mes tests.</p>
+                <p class="hint" data-tiles-hint hidden>Aucun test affiché. Touche le bouton en haut à droite pour en remettre.</p>
                 <p class="sig"><a class="pg-sig" href="https://ghermin.github.io/">un projet du bored dev playground</a></p>
             </section>
 
@@ -72,19 +74,13 @@
             <section class="view" data-view="settings" hidden>
                 <h2 class="sec sec--first">Mes tests</h2>
                 <div class="card card--list" data-my-tests></div>
-                <p class="hint">Décoche les tests que tu n'as pas : ils disparaissent de l'accueil.</p>
+                <p class="hint">Éteins ceux que tu n'as pas.</p>
 
-                <h2 class="sec">Étalonnage</h2>
-                <div class="card">
-                    <p>Avec la carte JBL sous le flacon, rien à régler : l'appli compare dans la même photo. Les tests lus <strong>sans la carte</strong> (flacon seul sur du blanc) demandent un étalonnage : ouvre le test, menu ⋮, « Étalonner ».</p>
-                    <p class="meta" data-calib-summary></p>
-                </div>
-
-                <h2 class="sec">Données</h2>
+                <h2 class="sec">Sauvegarde</h2>
                 <div class="card">
                     <p class="meta" data-storage-info></p>
                     <div class="btn-col">
-                        <button type="button" class="btn" data-action="export">Exporter une sauvegarde</button>
+                        <button type="button" class="btn" data-action="export">Exporter mes mesures</button>
                         <button type="button" class="btn" data-action="import">Importer une sauvegarde</button>
                         <button type="button" class="btn btn--danger" data-action="wipe">Tout effacer</button>
                     </div>
@@ -101,139 +97,193 @@
                     </div>
                 </div>
                 <div class="card" data-web-card hidden>
-                    <p>Sur Android, l'application s'installe et se met à jour toute seule, et le minuteur sonne même téléphone verrouillé.</p>
+                    <p>Sur Android, l'application sonne quand un test est prêt, même téléphone verrouillé.</p>
                     <div class="btn-col">
-                        <a class="btn btn--primary" href="./dist/eprouvette.apk" download>Télécharger l'application Android (APK)</a>
+                        <a class="btn btn--primary" href="./dist/eprouvette.apk" download>Installer l'application Android</a>
                     </div>
                 </div>
                 <div class="card">
                     <p class="meta">Version <span data-app-version></span></p>
-                    <p class="meta">Éprouvette est un projet indépendant, sans lien avec JBL. Les valeurs lues et les repères sont indicatifs : en cas de doute, compare avec ta carte de couleurs.</p>
+                    <p class="meta">Projet indépendant, sans lien avec JBL. Les valeurs sont indicatives : en cas de doute, la carte de couleurs et la notice font foi.</p>
                     <p class="meta"><a href="https://github.com/Ghermin/eprouvette">Code source sur GitHub</a></p>
                 </div>
                 <p class="sig"><a class="pg-sig" href="https://ghermin.github.io/">un projet du bored dev playground</a></p>
             </section>
 
-            <!-- Un test : lecture à l'appareil photo ou comptage de gouttes -->
+            <!-- Un test, pas à pas : préparer, attendre, lire, résultat. Une consigne et un bouton par écran. -->
             <section class="view view--test" data-view="test" hidden>
                 <header class="bar">
-                    <button type="button" class="icon-btn" data-action="back" aria-label="Retour">
+                    <button type="button" class="back" data-action="back">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+                        Retour
                     </button>
                     <div class="bar__title">
                         <strong data-test-name></strong>
                         <span data-test-sub></span>
                     </div>
-                    <button type="button" class="icon-btn" data-action="test-menu" aria-label="Options du test">
+                    <button type="button" class="icon-btn" data-action="test-menu" aria-label="Options de lecture" hidden>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="2.8"/></svg>
                     </button>
                 </header>
 
-                <!-- Lecture par l'appareil photo -->
-                <div data-mode="color" hidden>
-                    <div class="cam" data-cam>
-                        <video data-video playsinline muted autoplay></video>
-                        <svg class="cam__card" data-card viewBox="0 0 640 400" aria-hidden="true" hidden></svg>
-                        <svg class="cam__aim" data-aim viewBox="0 0 100 100" aria-hidden="true">
-                            <circle class="cam__ring" cx="50" cy="50" r="30.5"/>
-                            <circle class="cam__dot-bg" cx="50" cy="50" r="6.6"/>
-                            <circle class="cam__dot" cx="50" cy="50" r="6.6"/>
+                <ol class="steps" data-steps hidden>
+                    <li>1 Préparer</li>
+                    <li>2 Attendre</li>
+                    <li>3 Lire</li>
+                </ol>
+
+                <!-- 1. Préparer -->
+                <div class="step" data-show="prep" hidden>
+                    <h2 class="step__title">Prépare le test</h2>
+                    <ol class="todo" data-prep-list></ol>
+                    <div class="step__foot">
+                        <button type="button" class="btn btn--primary btn--big" data-action="prep-done">C'est fait</button>
+                        <button type="button" class="link" data-action="skip-wait">J'ai déjà attendu</button>
+                    </div>
+                </div>
+
+                <!-- 2. Attendre -->
+                <div class="step" data-show="wait" hidden>
+                    <h2 class="step__title">La couleur se fait</h2>
+                    <p class="step__lead" data-wait-text></p>
+                    <div class="ring">
+                        <svg viewBox="0 0 120 120" aria-hidden="true">
+                            <circle class="ring__bg" cx="60" cy="60" r="52"/>
+                            <circle class="ring__fg" data-ring-fg cx="60" cy="60" r="52"/>
                         </svg>
-                        <p class="cam__tip" data-cam-tip></p>
-                        <div class="cam__tools">
-                            <button type="button" class="cam__tool" data-action="torch" aria-pressed="false" aria-label="Lampe" hidden>
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v4l-2 3v10a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V10L8 7zM8 7h8M12 13v2"/></svg>
-                            </button>
-                            <button type="button" class="cam__tool cam__tool--text" data-action="zoom" aria-label="Zoom" hidden>1×</button>
-                        </div>
-                        <div class="cam__off" data-cam-off hidden>
-                            <p data-cam-off-text></p>
-                            <button type="button" class="btn btn--primary" data-action="cam-retry">Réessayer</button>
+                        <b data-ring-time role="timer"></b>
+                    </div>
+                    <div class="next" data-wait-next></div>
+                    <div class="step__foot">
+                        <button type="button" class="link" data-action="skip-wait">Passer l'attente</button>
+                    </div>
+                </div>
+
+                <!-- 3. Lire : sur la carte (photo automatique) ou flacon seul -->
+                <div class="step" data-show="read" hidden>
+                    <h2 class="step__title" data-read-title></h2>
+                    <p class="step__lead" data-read-lead></p>
+                </div>
+
+                <div class="cam" data-cam hidden>
+                    <video data-video playsinline muted autoplay></video>
+                    <svg class="cam__card" data-card viewBox="0 0 640 400" aria-hidden="true" hidden></svg>
+                    <svg class="cam__aim" data-aim viewBox="0 0 100 100" aria-hidden="true">
+                        <circle class="cam__ring" cx="50" cy="50" r="30.5"/>
+                        <circle class="cam__dot-bg" cx="50" cy="50" r="6.6"/>
+                        <circle class="cam__dot" cx="50" cy="50" r="6.6"/>
+                    </svg>
+                    <p class="cam__tip" data-cam-tip></p>
+                    <div class="cam__tools">
+                        <button type="button" class="cam__tool" data-action="torch" aria-pressed="false" aria-label="Lampe" hidden>
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v4l-2 3v10a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V10L8 7zM8 7h8M12 13v2"/></svg>
+                        </button>
+                        <button type="button" class="cam__tool cam__tool--text" data-action="zoom" aria-label="Zoom" hidden>1×</button>
+                    </div>
+                    <div class="cam__off" data-cam-off hidden>
+                        <p data-cam-off-text></p>
+                        <button type="button" class="btn btn--primary" data-action="cam-retry">Réessayer</button>
+                    </div>
+                </div>
+
+                <div class="step" data-show="read" hidden>
+                    <!-- sur la carte : rien à faire, la photo part toute seule -->
+                    <div data-read-card>
+                        <p class="auto">La photo se prend toute seule.</p>
+                        <div class="step__foot">
+                            <button type="button" class="btn btn--big" data-action="force-photo" hidden>Prendre la photo maintenant</button>
+                            <button type="button" class="link" data-action="pick">Choisir la couleur moi-même</button>
                         </div>
                     </div>
 
-                    <div class="read" data-read>
-                        <div class="read__main">
-                            <span class="read__swatch" data-read-swatch></span>
-                            <div class="read__val">
-                                <span class="read__num" data-read-num>–</span>
-                                <span class="read__unit" data-read-unit></span>
+                    <!-- flacon seul : lecture en direct, étalonnage -->
+                    <div data-read-aim hidden>
+                        <div class="read" data-read>
+                            <div class="read__main">
+                                <span class="read__swatch" data-read-swatch></span>
+                                <div class="read__val">
+                                    <span class="read__num" data-read-num>–</span>
+                                    <span class="read__unit" data-read-unit></span>
+                                </div>
+                                <span class="read__state" data-read-state></span>
                             </div>
-                            <span class="read__state" data-read-state></span>
+                            <div class="scale" data-aim-scale></div>
+                            <p class="read__msg" data-read-msg></p>
                         </div>
-                        <div class="scale" data-scale></div>
-                        <p class="read__msg" data-read-msg></p>
-                    </div>
-
-                    <div class="actions" data-actions-read>
-                        <button type="button" class="btn btn--primary btn--big" data-action="save-read" disabled>Enregistrer la mesure</button>
-                        <button type="button" class="btn" data-action="retake" hidden>Reprendre la photo</button>
-                        <div class="btn-row">
-                            <button type="button" class="btn btn--soft" data-action="timer">
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5l3 2M9 2.5h6M12 5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/></svg>
-                                <span data-timer-label>Minuteur</span>
-                            </button>
-                            <button type="button" class="btn btn--soft" data-action="manual">
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>
-                                <span>À la main</span>
-                            </button>
+                        <div class="step__foot" data-actions-read>
+                            <button type="button" class="btn btn--primary btn--big" data-action="save-read" disabled>C'est la bonne valeur</button>
+                            <button type="button" class="link" data-action="pick">Choisir la couleur moi-même</button>
                         </div>
-                    </div>
-
-                    <div class="actions" data-actions-calib hidden>
-                        <p class="calib__step" data-calib-step></p>
-                        <div class="calib__dots" data-calib-dots></div>
-                        <button type="button" class="btn btn--primary btn--big" data-action="calib-capture" disabled>Capturer cette case</button>
-                        <div class="btn-row">
-                            <button type="button" class="btn btn--soft" data-action="calib-skip">Passer</button>
-                            <button type="button" class="btn btn--soft" data-action="calib-done">Terminer</button>
+                        <div class="step__foot" data-actions-calib hidden>
+                            <p class="calib__step" data-calib-step></p>
+                            <div class="calib__dots" data-calib-dots></div>
+                            <button type="button" class="btn btn--primary btn--big" data-action="calib-capture" disabled>Capturer cette case</button>
+                            <div class="btn-row">
+                                <button type="button" class="btn btn--soft" data-action="calib-skip">Passer</button>
+                                <button type="button" class="btn btn--soft" data-action="calib-done">Terminer</button>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Comptage de gouttes -->
-                <div data-mode="drops" hidden>
+                <!-- 3 bis. Choisir la couleur à la main -->
+                <div class="step" data-show="pick" hidden>
+                    <h2 class="step__title">Quelle couleur a ton flacon ?</h2>
+                    <p class="step__lead">Pose-le à côté de la carte et touche la couleur la plus proche.</p>
+                    <div class="picks" data-picks></div>
+                    <div class="step__foot">
+                        <button type="button" class="link" data-action="pick-alt" data-pick-alt></button>
+                    </div>
+                </div>
+
+                <!-- Tests en gouttes (KH, GH) : un seul écran -->
+                <div class="step" data-show="drops" hidden>
+                    <h2 class="step__title">Compte les gouttes</h2>
+                    <ol class="todo" data-drops-list></ol>
                     <div class="drops">
-                        <p class="drops__how" data-drops-how></p>
                         <button type="button" class="drops__btn" data-action="drop" aria-label="Ajouter une goutte">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3.2 4 6 7.2 6 10.5a6 6 0 0 1-12 0c0-3.3 2.8-6.5 6-10.5z"/></svg>
                             <span class="drops__count" data-drops-count>0</span>
                             <span class="drops__lbl">goutte</span>
                         </button>
-                        <p class="drops__val"><span data-drops-val>–</span></p>
-                        <p class="read__msg" data-drops-msg></p>
                     </div>
-                    <div class="actions">
-                        <button type="button" class="btn btn--primary btn--big" data-action="save-drops" disabled>Enregistrer la mesure</button>
-                        <div class="btn-row">
-                            <button type="button" class="btn btn--soft" data-action="drop-undo">Retirer une goutte</button>
-                            <button type="button" class="btn btn--soft" data-action="drop-reset">Remettre à zéro</button>
-                        </div>
+                    <div class="step__foot">
+                        <button type="button" class="btn btn--primary btn--big" data-action="save-drops" disabled>La couleur a changé</button>
+                        <button type="button" class="link" data-action="drop-undo" hidden>Enlever une goutte</button>
                     </div>
                 </div>
 
-                <details class="how" data-how>
-                    <summary>Comment faire</summary>
-                    <ol data-how-list></ol>
-                </details>
-
-                <h2 class="sec">Dernières mesures</h2>
-                <div data-test-history></div>
+                <!-- Résultat -->
+                <div class="step" data-show="result" hidden>
+                    <div class="res">
+                        <div class="res__top">
+                            <span class="res__swatch" data-res-swatch></span>
+                            <p class="res__num"><span data-res-num></span> <small data-res-unit></small></p>
+                        </div>
+                        <p class="res__state" data-res-state></p>
+                        <p class="res__text" data-res-text></p>
+                        <div class="scale" data-res-scale></div>
+                    </div>
+                    <p class="res__note" data-res-note></p>
+                    <div class="step__foot">
+                        <button type="button" class="btn btn--primary btn--big" data-action="result-done">Terminé</button>
+                        <div class="step__links">
+                            <button type="button" class="link" data-action="result-redo">Reprendre la photo</button>
+                            <button type="button" class="link" data-action="result-fix">Ce n'est pas la bonne couleur</button>
+                        </div>
+                    </div>
+                </div>
             </section>
         </main>
 
         <nav class="tabs" data-tabs aria-label="Navigation principale">
             <button type="button" data-nav="home" aria-current="page">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3h7M9.5 3v10.5a2.5 2.5 0 0 0 5 0V3M5 21h14"/></svg>
-                Mesurer
+                Tests
             </button>
             <button type="button" data-nav="track">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M7.5 15l3.5-4 3 2.5 4.5-6"/></svg>
                 Suivi
-            </button>
-            <button type="button" data-nav="settings">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h7M16 17h3M16 5v4M9 10v4M14 15v4"/></svg>
-                Réglages
             </button>
         </nav>
     </div>

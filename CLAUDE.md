@@ -16,8 +16,9 @@ Le bandeau est caché dans l'appli Android et la PWA installée ; si les fichier
 
 ## Propre à ce projet
 
+- Simplicité d'abord : l'appli prend l'utilisateur par la main. Un écran, une consigne courte, un seul gros bouton ; les options rares passent en lien discret. Le vocabulaire d'aquariophilie est permis (NO₃, KH…), mais les consignes restent celles qu'on donnerait à un débutant. Ne pas ajouter de réglage ni de texte sans raison.
 - Mobile uniquement : pas de version bureau ni Windows. La page est l'appli (PWA) ; `android/` l'embarque telle quelle dans une WebView.
 - `js/color.js` (mesure) et `js/tests.js` (échelles JBL) n'ont pas de DOM et se testent avec `node tools/test.js` : le lancer après chaque changement de la lecture.
-- Lecture « sur la carte » : la couleur du flacon est comparée aux cases de la même photo, jamais à des couleurs enregistrées. Les couleurs de `js/tests.js` ne servent qu'à l'affichage et à la lecture sans carte (pH 3,0–10, O₂).
+- Lecture « sur la carte » : la couleur du flacon est comparée aux cases de la même photo, jamais à des couleurs enregistrées. Les couleurs de `js/tests.js` ne servent qu'à l'affichage, au choix à la main et à la lecture flacon seul (pH 3,0–10, O₂).
 - Nouvelle version : `versionCode` / `versionName` dans `android/app/build.gradle.kts`, `APP_VERSION` dans `js/app.js`, `CACHE` dans `sw.js`, puis `tools/publish-apk.ps1 -Notes "…"`, commit et push.
 - JBL est une marque de son propriétaire : garder la mention « projet indépendant » et ne reprendre ni logo ni visuel de la marque.

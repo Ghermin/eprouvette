@@ -1,9 +1,9 @@
-// Interface d'Éprouvette : accueil, lecture d'un test à l'appareil photo, comptage de gouttes,
-// étalonnage, minuteur, suivi et réglages. La logique de couleur est dans color.js, les tests dans tests.js.
+// Interface d'Éprouvette : accueil, test guidé pas à pas (préparer, attendre, lire, résultat), comptage de
+// gouttes, étalonnage, minuteurs, suivi et réglages. La logique de couleur est dans color.js, les tests dans tests.js.
 (function () {
     'use strict';
 
-    var APP_VERSION = '1.0.0';
+    var APP_VERSION = '1.1.0';
     var STORE_KEY = 'eprouvette.v1';
     var SITE_URL = 'https://ghermin.github.io/eprouvette/';
     var UPDATE_INFO_URL = SITE_URL + 'dist/version.json';
@@ -27,7 +27,7 @@
     // ------------------------------------------------------------------ état
 
     function emptyState() {
-        return { v: 1, hidden: {}, measures: [], calib: {}, waits: {}, modes: {}, timer: null, zoom: null };
+        return { v: 1, hidden: {}, measures: [], calib: {}, waits: {}, modes: {}, timers: {}, ready: {}, zoom: null };
     }
 
     function sanitize(raw) {
@@ -67,11 +67,18 @@
             });
         }
         if (raw.modes && typeof raw.modes === 'object') {
-            TESTS.forEach(function (t) { if (t.card && raw.modes[t.id] === 'aim') s.modes[t.id] = 'aim'; });
+            TESTS.forEach(function (t) { if (t.kind === 'color' && raw.modes[t.id] === 'aim') s.modes[t.id] = 'aim'; });
         }
-        if (raw.timer && ids.indexOf(raw.timer.test) >= 0 && Number(raw.timer.end) > 0) {
-            s.timer = { test: raw.timer.test, end: Number(raw.timer.end) };
-        }
+        // Minuteurs en cours (heure de fin) et tests prêts à lire (heure où le minuteur a sonné), par test.
+        ['timers', 'ready'].forEach(function (key) {
+            if (!raw[key] || typeof raw[key] !== 'object') return;
+            ids.forEach(function (id) {
+                var at = Number(raw[key][id]);
+                if (at > 0) s[key][id] = at;
+            });
+        });
+        // (version 1.0 : un seul minuteur)
+        if (raw.timer && ids.indexOf(raw.timer.test) >= 0 && Number(raw.timer.end) > 0) s.timers[raw.timer.test] = Number(raw.timer.end);
         if (Number(raw.zoom) >= 1) s.zoom = Number(raw.zoom);
         return s;
     }
@@ -130,7 +137,7 @@
         return test.zones[test.zones.length - 1];
     }
 
-    var LEVEL_NAME = { ok: 'Bon', warn: 'À surveiller', bad: 'À corriger', info: 'Repère' };
+    var LEVEL_NAME = { ok: 'Tout va bien', warn: 'À surveiller', bad: 'À corriger', info: 'À savoir' };
 
     function measuresOf(id) {
         return state.measures.filter(function (m) { return m.test === id; })
@@ -161,6 +168,9 @@
         return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
     }
 
+    // Pas de retour à la ligne juste avant « : », « ? » ou « ! ».
+    function typo(s) { return String(s).replace(/ ([:;?!])/g, '\u00a0$1'); }
+
     function vibrate(pattern) {
         try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* pas de vibreur */ }
     }
@@ -182,18 +192,18 @@
         return 'linear-gradient(90deg, ' + test.steps.map(function (s, i) { return stepHex(test, i); }).join(', ') + ')';
     }
 
-    // Comment se lit un test : 'card' (flacon posé sur la carte, comparaison dans la même photo),
-    // 'aim' (flacon seul visé sur du blanc, échelle étalonnée) ou 'drops' (comptage de gouttes).
+    // Comment se lit un test : 'card' (flacon posé sur la carte, photo automatique, comparaison dans la même
+    // image), 'pick' (carte sans ronds : on choisit la couleur à la main), 'aim' (flacon seul visé sur du
+    // blanc, échelle étalonnée : au choix) ou 'drops' (comptage de gouttes).
     function modeOf(test) {
         if (test.kind !== 'color') return 'drops';
-        return test.card && state.modes[test.id] !== 'aim' ? 'card' : 'aim';
+        if (state.modes[test.id] === 'aim') return 'aim';
+        return test.card ? 'card' : 'pick';
     }
 
-    function subLabel(test) {
-        if (test.kind !== 'color') return symHtml(test.sym) + ' · une goutte = ' + esc(fmt(test.perDrop)) + ' ' + esc(test.unit);
-        return symHtml(test.sym) + (test.unit ? ' · ' + esc(test.unit) : '')
-            + (modeOf(test) === 'card' ? ' · sur la carte' : state.calib[test.id] ? ' · étalonné' : ' · couleurs de départ');
-    }
+    function readStep(test) { return modeOf(test) === 'pick' ? 'pick' : 'read'; }
+
+    function subLabel(test) { return symHtml(test.sym) + (test.unit ? ' · ' + esc(test.unit) : ''); }
 
     // Position sur l'échelle → valeur affichée (« moins de » sous la première case, « au moins » à la dernière).
     function valueFromT(test, t) {
@@ -245,9 +255,9 @@
     }
 
     // ------------------------------------------------------------------ navigation
-
     var view = 'home';
     var current = null; // test ouvert
+    var step = null;    // étape du test ouvert : prep, wait, read, pick, drops ou result
 
     function show(name) {
         view = name;
@@ -265,10 +275,13 @@
 
     function leaveTest() {
         stopCamera();
+        clearPhoto();
         calib.on = false;
         card.frozen = null;
         card.last = null;
+        result = null;
         current = null;
+        step = null;
         Native.keepAwake(false);
         releaseWake();
         show('home');
@@ -287,7 +300,6 @@
     }
 
     // ------------------------------------------------------------------ accueil
-
     function co2Estimate() {
         var kh = lastOf('kh'), ph = null;
         TESTS.forEach(function (t) {
@@ -298,6 +310,11 @@
         if (!kh || !ph || kh.value <= 0) return null;
         return { value: 3 * kh.value * Math.pow(10, 7 - ph.value), ph: ph.value, kh: kh.value };
     }
+
+    var CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5l3 2M9 2.5h6M12 5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/></svg>';
+    var CAM_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2.5h7L17 8h3v11H4zM12 16.5a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z"/></svg>';
+
+    function leftOf(id) { return Math.max(0, (state.timers[id] - Date.now()) / 1000); }
 
     function renderHome() {
         var shown = TESTS.filter(function (t) { return !state.hidden[t.id]; });
@@ -312,11 +329,11 @@
             if (z.level === 'warn') warn.push({ t: t, m: m });
         });
 
-        var hero = $('[data-hero]');
+        // L'état de l'eau, en une phrase.
         var title, text, chips = bad.concat(warn);
         if (!measured) {
-            title = 'Prêt pour le premier test';
-            text = 'Choisis un test, pose le flacon sur la carte de couleurs et photographie du dessus : l\'appli entoure la case qui correspond.';
+            title = 'Choisis ton test';
+            text = 'Je te guide pas à pas.';
         } else if (bad.length) {
             title = bad.length === 1 ? 'Une valeur à corriger' : bad.length + ' valeurs à corriger';
             text = zoneFor(bad[0].t, bad[0].m.value).text;
@@ -324,15 +341,31 @@
             title = warn.length === 1 ? 'Une valeur à surveiller' : warn.length + ' valeurs à surveiller';
             text = zoneFor(warn[0].t, warn[0].m.value).text;
         } else {
-            title = 'Tout va bien dans le bac';
-            text = measured === 1 ? 'La dernière mesure est dans les repères.' : 'Les ' + measured + ' dernières mesures sont dans les repères.';
+            title = 'Tout va bien';
+            text = 'Dernier test ' + ago(latest) + '.';
         }
-        hero.innerHTML = '<p class="hero__kicker">' + (latest ? 'dernier test ' + esc(ago(latest)) : 'aquarium d\'eau douce') + '</p>'
-            + '<p class="hero__title">' + esc(title) + '</p>'
-            + '<p class="hero__text">' + esc(text) + '</p>'
+        $('[data-hero]').innerHTML = '<p class="hero__title">' + esc(title) + '</p>'
+            + '<p class="hero__text">' + esc(typo(text)) + '</p>'
             + (chips.length ? '<ul class="hero__chips" role="list">' + chips.map(function (c) {
                 return '<li>' + symHtml(c.t.sym) + ' ' + esc(fmtMeasure(c.t, c.m)) + '</li>';
             }).join('') + '</ul>' : '');
+
+        // Ce qui se passe maintenant : tests prêts à lire, puis minuteurs en cours.
+        var now = '';
+        TESTS.forEach(function (t) {
+            if (state.ready[t.id]) {
+                now += '<button type="button" class="now now--ready" data-test="' + t.id + '">' + CAM_SVG
+                    + '<span><b>' + symHtml(t.sym) + ' est prêt</b>Touche ici pour le lire</span></button>';
+            }
+        });
+        TESTS.forEach(function (t) {
+            if (state.timers[t.id]) {
+                now += '<button type="button" class="now" data-test="' + t.id + '">' + CLOCK_SVG
+                    + '<span><b>' + symHtml(t.sym) + '</b>La couleur se fait</span>'
+                    + '<b class="now__clock" data-clock="' + t.id + '">' + clock(leftOf(t.id)) + '</b></button>';
+            }
+        });
+        $('[data-now]').innerHTML = now;
 
         var html = shown.map(function (t) {
             var m = lastOf(t.id);
@@ -344,7 +377,7 @@
                 + (m
                     ? '<span class="tile__val">' + esc(fmtMeasure(t, m)) + '<small>' + esc(ago(m.at)) + '</small></span>'
                         + '<span class="tile__dot lvl-' + z.level + '" title="' + esc(LEVEL_NAME[z.level]) + '"></span>'
-                    : '<span class="tile__val tile__val--none">' + { card: 'photo sur la carte', aim: 'viser le flacon', drops: 'compter les gouttes' }[modeOf(t)] + '</span>')
+                    : '')
                 + '</button></li>';
         }).join('');
 
@@ -353,14 +386,12 @@
             var lvl = co2.value < 10 ? 'info' : co2.value <= 30 ? 'ok' : 'bad';
             var txt = co2.value < 10 ? 'peu de CO₂ pour les plantes' : co2.value <= 30 ? 'bon niveau pour les plantes' : 'trop : les poissons peuvent manquer d\'air';
             html += '<li class="tile tile--derived"><span class="tile__sym">' + symHtml('CO2') + '</span>'
-                + '<span class="tile__name">estimé depuis le pH ' + esc(fmt(co2.ph)) + ' et le KH ' + esc(fmt(co2.kh)) + '</span>'
+                + '<span class="tile__name">calculé avec ton pH et ton KH</span>'
                 + '<span class="tile__val">≈ ' + esc(fmt(co2.value, co2.value < 10 ? 1 : 0)) + ' mg/l<small>' + esc(txt) + '</small></span>'
                 + '<span class="tile__dot lvl-' + lvl + '"></span></li>';
         }
         $('[data-tiles]').innerHTML = html;
         $('[data-tiles-hint]').hidden = shown.length > 0;
-        $('[data-top-sub]').textContent = measured ? measured + (measured > 1 ? ' tests suivis' : ' test suivi') : '';
-        renderTimer();
     }
 
     // ------------------------------------------------------------------ historique
@@ -374,14 +405,6 @@
                 + '<button type="button" class="log__del" data-del="' + esc(m.id) + '" aria-label="Supprimer cette mesure">'
                 + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>';
         }).join('') + '</ul>';
-    }
-
-    function renderTestHistory() {
-        if (!current) return;
-        var list = measuresOf(current.id).slice(0, 6);
-        $('[data-test-history]').innerHTML = list.length
-            ? logHtml(current, list)
-            : '<p class="empty">Aucune mesure pour ce test.</p>';
     }
 
     // Courbe des dernières mesures. Tests à carte : l'axe suit les cases de l'échelle (régulier à l'œil).
@@ -423,7 +446,7 @@
                 + '<details><summary>' + list.length + (list.length > 1 ? ' mesures' : ' mesure') + ' · dernière ' + esc(ago(list[0].at)) + '</summary>'
                 + logHtml(t, list.slice(0, 40)) + '</details></div>';
         }).join('');
-        $('[data-track]').innerHTML = html || '<p class="empty">Le suivi se remplira avec tes mesures : chaque test aura sa courbe.</p>';
+        $('[data-track]').innerHTML = html || '<p class="empty">Rien pour l\'instant. Tes mesures arriveront ici.</p>';
     }
 
     function deleteMeasure(id) {
@@ -433,15 +456,12 @@
         state.measures = kept;
         save();
         if (view === 'track') renderTrack();
-        if (view === 'test') renderTestHistory();
         toast('Mesure supprimée', {
             label: 'Annuler',
             onClick: function () {
                 state.measures = removed;
                 save();
                 if (view === 'track') renderTrack();
-                if (view === 'test') renderTestHistory();
-                if (view === 'home') renderHome();
             }
         });
     }
@@ -463,28 +483,9 @@
         return m;
     }
 
-    function showResult(test, m) {
-        var z = zoneFor(test, m.value);
-        vibrate(30);
-        openSheet(
-            '<h3>Mesure enregistrée</h3>'
-            + '<div class="result">'
-            + (m.hex ? '<span class="result__swatch" style="background:' + m.hex + '"></span>' : '')
-            + '<span class="result__num">' + esc((m.lt ? '< ' : m.gt ? '≥ ' : '') + fmt(m.value))
-            + (test.unit ? ' <small>' + esc(test.unit) + '</small>' : '') + '</span></div>'
-            + '<div class="verdict is-' + z.level + '"><b>' + symHtml(test.sym) + ' · ' + esc(LEVEL_NAME[z.level]) + '</b>' + esc(z.text) + '</div>'
-            + (test.kind === 'color' && modeOf(test) === 'aim' && !state.calib[test.id] && m.src === 'camera'
-                ? '<p>Lecture avec les couleurs de départ, approchées. Étalonne ce test sur ta carte pour une valeur fiable.</p>' : '')
-            + '<div class="btn-col"><button type="button" class="btn btn--primary" data-action="result-done">Terminé</button>'
-            + '<button type="button" class="btn" data-action="sheet-close">Refaire une lecture</button></div>',
-            function () { if (card.frozen) retake(); }
-        );
-        renderTestHistory();
-    }
-
     // ------------------------------------------------------------------ écran d'un test
-
-    var reading = null; // dernière lecture stable de l'appareil photo
+    var reading = null; // flacon seul : dernière lecture stable de l'appareil photo
+    var result = null;  // ce que montre l'écran de résultat : { value, lt, gt, hex, src, photo, unsure, approx, saved }
     var drops = 0;
 
     function openTest(id, fromHistory) {
@@ -494,75 +495,140 @@
         calib.on = false;
         drops = 0;
         reading = null;
+        result = null;
+        $('[data-toast]').hidden = true;
         $('[data-test-name]').textContent = test.name;
-        $$('[data-mode]').forEach(function (el) { el.hidden = el.getAttribute('data-mode') !== test.kind; });
-        if (test.kind === 'color') {
-            setCalibUi(false);
-            setupReadMode();
-        } else {
-            $('[data-test-sub]').innerHTML = subLabel(test);
-            $('[data-how-list]').innerHTML = '<li>' + esc(test.prep) + '</li>'
-                + '<li>Touche le bouton à chaque goutte ajoutée.</li>'
-                + '<li>Arrête dès que la couleur vire ' + esc(test.change) + ' : le nombre de gouttes donne la valeur.</li>';
-            $('[data-drops-how]').textContent = 'Touche le bouton à chaque goutte, jusqu\'au virage ' + test.change + '.';
-            renderDrops();
-        }
-        $('[data-how]').open = false;
+        $('[data-test-sub]').innerHTML = subLabel(test);
         show('test');
-        renderTestHistory();
-        renderTimer();
+        // On reprend là où le test en est : minuteur en cours, prêt à lire, ou tout début.
+        setStep(test.kind !== 'color' ? 'drops' : state.timers[id] ? 'wait' : state.ready[id] ? readStep(test) : 'prep');
         if (!native && !fromHistory) {
             try { history.pushState({ test: id }, ''); } catch (e) { /* navigation sans historique */ }
         }
-        if (test.kind === 'color') {
+    }
+
+    // Affiche une étape du test : un écran, une consigne, un bouton.
+    function setStep(name) {
+        var test = current;
+        if (!test) return;
+        step = name;
+        $$('[data-show]').forEach(function (el) { el.hidden = el.getAttribute('data-show').split(' ').indexOf(name) < 0; });
+        var at = { prep: 0, wait: 1, read: 2, pick: 2 }[name];
+        var bar = $('[data-steps]');
+        bar.hidden = test.kind !== 'color' || at == null;
+        $$('li', bar).forEach(function (li, i) { li.className = i < at ? 'is-done' : i === at ? 'is-now' : ''; });
+        $('[data-action="test-menu"]').hidden = !(name === 'read' && modeOf(test) === 'aim');
+        if (name !== 'read') {
+            stopCamera();
+            if (calib.on) { calib.on = false; setCalibUi(false); }
+            Native.keepAwake(false);
+            releaseWake();
+        }
+        if (name !== 'result') clearPhoto();
+        $('[data-cam]').hidden = !(name === 'read' || (name === 'result' && result && result.photo));
+        if (name === 'prep') renderPrep();
+        else if (name === 'wait') setupWait();
+        else if (name === 'pick') renderPick();
+        else if (name === 'drops') renderDrops();
+        else if (name === 'result') renderResult();
+        else if (name === 'read') {
+            setupReadMode();
             Native.keepAwake(true);
             requestWake();
             startCamera();
         }
+        window.scrollTo(0, 0);
     }
 
-    // Prépare l'écran de lecture selon le mode du test : sur la carte, ou flacon seul.
+    // ---- 1. préparer
+
+    function renderPrep() {
+        var test = current, min = Math.max(1, Math.round(waitOf(test) / 60));
+        $('[data-prep-list]').innerHTML = test.prep.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('');
+        $('[data-action="prep-done"]').textContent = 'C\'est fait, lancer les ' + min + ' min';
+    }
+
+    // ---- 2. attendre
+
+    var RING = 2 * Math.PI * 52;
+
+    // La carte en petit, le flacon sur le rond du milieu : ce qu'il faudra faire ensuite.
+    function miniCard(test) {
+        var n = test.steps.length, mid = Math.floor((n - 1) / 2), gap = 172 / (n - 1), html = '';
+        for (var i = 0; i < n; i++) {
+            var x = (14 + i * gap).toFixed(1);
+            html += '<circle class="mini__ink" cx="' + x + '" cy="16" r="8.5" fill="' + stepHex(test, i) + '"/>'
+                + '<circle class="mini__hole" cx="' + x + '" cy="48" r="8.5"/>';
+        }
+        var vx = (14 + mid * gap).toFixed(1);
+        return '<svg class="mini" viewBox="0 0 200 64" aria-hidden="true"><rect class="mini__paper" x="1" y="1" width="198" height="62" rx="8"/>'
+            + html + '<circle class="mini__vial" cx="' + vx + '" cy="48" r="12"/>'
+            + '<circle cx="' + vx + '" cy="48" r="7.5" fill="' + stepHex(test, Math.min(n - 1, mid + 1)) + '" stroke="none"/></svg>';
+    }
+
+    function setupWait() {
+        var test = current, mode = modeOf(test);
+        $('[data-wait-text]').textContent = native ? 'Pose le téléphone : il sonne quand c\'est prêt.' : 'Garde cette page ouverte : elle sonne quand c\'est prêt.';
+        $('[data-wait-next]').innerHTML = mode === 'card'
+            ? miniCard(test) + '<p>Ensuite : flacon <b>ouvert</b>, posé sur un rond blanc de la carte.</p>'
+            : mode === 'aim' ? '<p>Ensuite : flacon <b>ouvert</b>, posé sur une feuille blanche.</p>'
+            : '<p>Ensuite : tu compareras le flacon à la carte de couleurs.</p>';
+        renderWait();
+    }
+
+    function renderWait() {
+        var test = current;
+        if (!test || !state.timers[test.id]) return;
+        var left = leftOf(test.id), total = Math.max(left, waitOf(test));
+        $('[data-ring-time]').textContent = clock(left);
+        $('[data-ring-fg]').style.strokeDashoffset = (RING * left / total).toFixed(1);
+    }
+
+    // ---- 3. lire
+
+    // Prépare l'écran de lecture : sur la carte (photo automatique) ou flacon seul (lecture en direct).
     function setupReadMode() {
         var test = current, onCard = modeOf(test) === 'card';
         card.frozen = null;
         card.last = null;
         card.ts = [];
-        $('[data-test-sub]').innerHTML = subLabel(test);
+        card.since = Date.now();
+        reading = null;
+        $('[data-read-title]').textContent = onCard ? 'Vise la carte' : 'Vise le flacon';
+        $('[data-read-lead]').innerHTML = onCard
+            ? 'Flacon <b>ouvert</b>, posé sur un rond blanc.'
+            : 'Flacon <b>ouvert</b>, posé sur une feuille blanche.';
         $('[data-cam]').classList.toggle('cam--card', onCard);
         // (un élément SVG n'a pas de propriété « hidden » : on pose l'attribut)
         $('[data-card]').toggleAttribute('hidden', !onCard);
         $('[data-aim]').toggleAttribute('hidden', onCard);
-        var notice = '<li>' + esc(test.prep) + ' <em>La notice de ta boîte fait foi.</em></li>';
-        $('[data-how-list]').innerHTML = onCard
-            ? notice
-                + '<li>Pose la carte à plat, en pleine lumière. Pose dessus le flacon avec réactif, ouvert et sans le bloc gris, sur un rond blanc de la rangée A : celui du milieu de préférence.</li>'
-                + '<li>Tiens le téléphone bien au-dessus du flacon, les cercles de l\'écran sur ceux de la carte. La photo se prend toute seule et l\'appli entoure la case qui correspond.</li>'
-                + '<li>Le flacon témoin (eau sans réactif) n\'est utile que si ton eau est nettement teintée.</li>'
-            : notice
-                + '<li>Pose le flacon ouvert sur une feuille blanche, en pleine lumière, sans ombre dessus.</li>'
-                + '<li>Tiens le téléphone au-dessus, le cercle sur le liquide. Quand la lecture est stable, enregistre.</li>'
-                + '<li>Sans la carte sous le flacon, étalonne une fois le test sur ta carte de couleurs (menu ⋮).</li>';
-        renderScale();
+        $('[data-read-card]').hidden = !onCard;
+        $('[data-read-aim]').hidden = onCard;
+        $('[data-action="force-photo"]').hidden = true;
+        if (!onCard) {
+            setCalibUi(false);
+            $('[data-aim-scale]').innerHTML = scaleHtml(test);
+            $('[data-read-unit]').textContent = test.unit;
+        }
         resetReadUi();
         if (onCard) drawGuide(null);
     }
 
-    function renderScale() {
-        var test = current;
+    // L'échelle d'un test : les cases de la carte, et un curseur.
+    function scaleHtml(test) {
         var n = test.steps.length;
         var skip = n > 9 ? 2 : 1;
-        $('[data-scale]').innerHTML = '<span class="scale__pin" data-pin></span>'
+        return '<span class="scale__pin" data-pin></span>'
             + '<div class="scale__cells">' + test.steps.map(function (s, i) {
                 return '<span style="background:' + stepHex(test, i) + '"></span>';
             }).join('') + '</div>'
             + '<div class="scale__labels">' + test.steps.map(function (s, i) {
                 return '<span>' + ((i % skip === 0 || i === n - 1) && !(skip > 1 && i === n - 2 && (n - 1) % skip) ? esc(stepLabel(test, i)) : '') + '</span>';
             }).join('') + '</div>';
-        $('[data-read-unit]').textContent = test.unit;
     }
 
-    function setPin(t) {
-        var pin = $('[data-pin]');
+    function setPin(root, t) {
+        var pin = $('[data-pin]', root);
         if (!pin || !current) return;
         if (t == null) { pin.classList.remove('is-on'); return; }
         pin.style.left = ((t + 0.5) / current.steps.length * 100) + '%';
@@ -570,23 +636,92 @@
     }
 
     function resetReadUi() {
+        var onCard = current && modeOf(current) === 'card';
+        $('[data-cam]').classList.remove('is-stable');
+        var tip = $('[data-cam-tip]');
+        tip.textContent = onCard ? 'Cale les ronds sur ceux de la carte' : 'Mets le rond sur le liquide';
+        tip.classList.remove('is-warn');
+        if (onCard) return;
         $('[data-read-num]').textContent = '–';
         $('[data-read-swatch]').style.background = '';
         $('[data-read-msg]').textContent = '';
         var st = $('[data-read-state]');
         st.textContent = 'en attente';
         st.className = 'read__state';
-        setPin(null);
-        var onCard = current && modeOf(current) === 'card';
-        var saveBtn = $('[data-action="save-read"]');
-        saveBtn.disabled = true;
-        saveBtn.textContent = onCard ? 'Prendre la photo' : 'Enregistrer la mesure';
-        $('[data-action="retake"]').hidden = true;
+        setPin($('[data-aim-scale]'), null);
+        $('[data-action="save-read"]').disabled = true;
         $('[data-action="calib-capture"]').disabled = true;
-        $('[data-cam]').classList.remove('is-stable', 'is-frozen');
-        var tip = $('[data-cam-tip]');
-        tip.textContent = onCard ? 'Cale les cercles sur les cases de la carte' : 'Flacon sur du blanc, cercle sur le liquide';
-        tip.classList.remove('is-warn');
+    }
+
+    // ---- 3 bis. choisir la couleur à la main
+
+    function renderPick() {
+        var test = current;
+        $('[data-picks]').innerHTML = test.steps.map(function (s, i) {
+            return '<button type="button" class="pick" data-pick="' + i + '"><span style="background:' + stepHex(test, i) + '"></span>'
+                + esc(stepLabel(test, i)) + '</button>';
+        }).join('');
+        $('[data-pick-alt]').textContent = modeOf(test) === 'pick' ? 'Lire avec l\'appareil photo' : 'Revenir à l\'appareil photo';
+    }
+
+    // ---- résultat
+
+    // Montre le résultat. Une lecture sûre est enregistrée tout de suite ; une lecture forcée demande d'abord un oui.
+    function showResult(r) {
+        result = r;
+        if (!r.unsure) commitResult();
+        vibrate(40);
+        setStep('result');
+    }
+
+    function commitResult() {
+        if (!result || result.saved || !current) return;
+        result.saved = addMeasure(current, result.value, { lt: result.lt, gt: result.gt, hex: result.hex, src: result.src });
+        delete state.ready[current.id];
+        save();
+    }
+
+    // On recommence : la mesure qu'on venait d'enregistrer s'en va.
+    function dropResult() {
+        if (result && result.saved) {
+            var id = result.saved.id;
+            state.measures = state.measures.filter(function (m) { return m.id !== id; });
+            save();
+        }
+        result = null;
+    }
+
+    function renderResult() {
+        var test = current, r = result;
+        if (!test || !r) return;
+        var z = zoneFor(test, r.value);
+        var sw = $('[data-res-swatch]');
+        sw.hidden = !r.hex;
+        sw.style.background = r.hex || '';
+        $('[data-res-num]').textContent = (r.lt ? '< ' : r.gt ? '≥ ' : '') + fmt(r.value);
+        $('[data-res-unit]').textContent = test.unit;
+        var st = $('[data-res-state]');
+        st.textContent = LEVEL_NAME[z.level];
+        st.className = 'res__state is-' + z.level;
+        $('[data-res-text]').textContent = typo(z.text);
+        var sc = $('[data-res-scale]');
+        sc.hidden = test.kind !== 'color';
+        if (test.kind === 'color') {
+            sc.innerHTML = scaleHtml(test);
+            setPin(sc, Color.positionOf(test.steps, r.value));
+        }
+        var note = $('[data-res-note]');
+        note.className = 'res__note ' + (r.saved ? 'is-saved' : 'is-ask');
+        note.textContent = !r.saved ? 'Pas sûr de moi. La case entourée est-elle la bonne ?'
+            : r.approx ? 'Mesure enregistrée. Lecture approchée tant que le test n\'est pas étalonné.'
+            : 'Mesure enregistrée';
+        $('[data-action="result-done"]').textContent = r.saved ? 'Terminé' : 'Oui, enregistrer';
+        var redo = $('[data-action="result-redo"]');
+        redo.hidden = r.src === 'manual';
+        redo.textContent = r.src === 'drops' ? 'Recompter' : r.photo ? 'Reprendre la photo' : 'Recommencer la lecture';
+        var fix = $('[data-action="result-fix"]');
+        fix.hidden = test.kind !== 'color';
+        fix.textContent = r.src === 'manual' ? 'Changer de couleur' : r.saved ? 'Ce n\'est pas la bonne couleur' : 'Non, choisir la couleur';
     }
 
     // ------------------------------------------------------------------ appareil photo
@@ -603,7 +738,7 @@
     // Lecture sur la carte : image 16:10, gabarit centré sur le rond du milieu de la rangée A.
     var CW = 640, CH = 400;
     var GUIDE = { cx: CW / 2, cy: CH / 2, s: CW / 10.6 };
-    var card = { canvas: document.createElement('canvas'), ctx: null, frozen: null, last: null, ts: [] };
+    var card = { canvas: document.createElement('canvas'), ctx: null, frozen: null, last: null, ts: [], since: 0 };
     card.canvas.width = CW;
     card.canvas.height = CH;
     card.ctx = card.canvas.getContext('2d', { willReadFrequently: true });
@@ -670,11 +805,11 @@
     }
 
     function startCamera() {
-        if (cam.stream || cam.starting || !current || current.kind !== 'color') return;
+        if (cam.stream || cam.starting || !current || step !== 'read') return;
         $('[data-cam-off]').hidden = true;
         if (demo) { attach(demoStream()); return; }
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            camError('Ce navigateur ne donne pas accès à l\'appareil photo. Tu peux saisir la valeur à la main.');
+            camError('Pas d\'appareil photo ici. Choisis la couleur toi-même, juste en dessous.');
             return;
         }
         cam.starting = true;
@@ -683,7 +818,7 @@
             video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
         }).then(function (stream) {
             cam.starting = false;
-            if (view !== 'test' || !current || current.kind !== 'color' || document.hidden) {
+            if (view !== 'test' || !current || step !== 'read' || document.hidden) {
                 stream.getTracks().forEach(function (t) { t.stop(); });
                 return;
             }
@@ -692,8 +827,8 @@
             cam.starting = false;
             var denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
             camError(denied
-                ? 'L\'appareil photo est bloqué. Autorise-le pour Éprouvette dans les réglages du téléphone, puis réessaie.'
-                : 'Impossible d\'ouvrir l\'appareil photo' + (e && e.name ? ' (' + e.name + ')' : '') + '. Tu peux saisir la valeur à la main.');
+                ? 'L\'appareil photo est bloqué. Autorise-le pour Éprouvette dans les réglages du téléphone.'
+                : 'L\'appareil photo ne s\'ouvre pas. Réessaie, ou choisis la couleur toi-même.');
         });
     }
 
@@ -707,12 +842,12 @@
         cam.clipSince = 0;
         cam.lab = null;
         cam.labs = [];
-        if (card.frozen) retake();
 
         var z = cam.caps.zoom;
         cam.zooms = z && z.max > z.min ? [1, 2, 3].filter(function (v) { return v >= z.min && v <= z.max; }) : [];
         var zoomBtn = $('[data-action="zoom"]');
-        zoomBtn.hidden = cam.zooms.length < 2;
+        // (sur la carte, le zoom se règle seul : un bouton de moins)
+        zoomBtn.hidden = cam.zooms.length < 2 || modeOf(current) === 'card';
         if (cam.zooms.length >= 2) {
             // 2× par défaut : on tient le téléphone plus haut, son ombre ne tombe plus sur le flacon.
             cam.zoom = cam.zooms.indexOf(state.zoom) >= 0 ? state.zoom : cam.zooms[1];
@@ -801,9 +936,9 @@
 
         var hex = Color.labToHex(cam.lab);
         var tip = $('[data-cam-tip]');
-        var problem = !res.whiteOk ? 'Pas de blanc autour : pose le flacon sur une feuille blanche'
-            : res.clipped ? 'Trop de lumière : éloigne la lampe ou le reflet'
-            : res.uneven > 70 ? 'Vise seulement le liquide, sans reflet ni bord'
+        var problem = !res.whiteOk ? 'Pose le flacon sur une feuille blanche'
+            : res.clipped ? 'Trop de lumière : éloigne la lampe'
+            : res.uneven > 70 ? 'Vise seulement le liquide'
             : null;
 
         $('[data-read-swatch]').style.background = hex;
@@ -821,7 +956,7 @@
         var calibrated = !!state.calib[test.id];
         var m = Color.match(cam.lab, refPoints(test));
         var off = m.d > (calibrated ? MAX_D_CALIB : MAX_D_DEFAULT);
-        if (!problem && off) problem = 'Cette couleur n\'est pas sur l\'échelle de ce test';
+        if (!problem && off) problem = 'Couleur inconnue pour ce test';
         var ok = !problem && steady;
 
         var v = valueFromT(test, m.t);
@@ -834,7 +969,7 @@
         var num = $('[data-read-num]'), st = $('[data-read-state]'), msg = $('[data-read-msg]');
         if (problem && (!res.whiteOk || off)) {
             num.textContent = '–';
-            setPin(null);
+            setPin($('[data-aim-scale]'), null);
             st.textContent = 'en attente';
             st.className = 'read__state';
             msg.textContent = '';
@@ -842,19 +977,19 @@
         } else {
             var z = zoneFor(test, value);
             num.textContent = v.text;
-            setPin(m.t);
+            setPin($('[data-aim-scale]'), m.t);
             st.textContent = LEVEL_NAME[z.level];
             st.className = 'read__state is-' + z.level;
-            msg.textContent = calibrated ? z.text : 'Couleurs de départ, approchées : étalonne ce test pour une valeur fiable.';
-            reading = ok ? { value: value, lt: lt, gt: gt, hex: hex } : null;
+            msg.textContent = calibrated ? z.text : 'Lecture approchée : étalonne ce test (les 3 points, en haut).';
+            reading = ok ? { value: value, lt: lt, gt: gt, hex: hex, approx: !calibrated } : null;
         }
         $('[data-action="save-read"]').disabled = !reading;
     }
 
     // ------------------------------------------------------------------ lecture sur la carte
-
-    // Le gabarit sur l'image : 9 cases (rangée B) et 9 ronds (rangée A). Sans res, à sa place de départ ;
-    // avec, calé sur la carte trouvée, la case qui correspond entourée.
+    // Le gabarit sur l'image : 9 cases de couleur en haut, 9 ronds blancs en bas. Sans res, à sa place de
+    // départ, avec « flacon ici » sous le rond du milieu ; avec, calé sur la carte trouvée, la case qui
+    // correspond entourée.
     function drawGuide(res, hit) {
         var N = Color.CARD.fields, mid = (N - 1) / 2, i;
         var s = res ? res.s : GUIDE.s, r = s * Color.CARD.radius;
@@ -867,8 +1002,7 @@
         }
         var vial = res ? res.vial : mid;
         var at = function (p) { return 'cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '"'; };
-        var html = '<text x="' + (top[0][0] - r - 16).toFixed(0) + '" y="' + (top[0][1] + 5).toFixed(0) + '">B</text>'
-            + '<text x="' + (bottom[0][0] - r - 16).toFixed(0) + '" y="' + (bottom[0][1] + 5).toFixed(0) + '">A</text>';
+        var html = '';
         for (i = 0; i < N; i++) {
             html += '<circle' + (i === hit ? ' class="is-hit"' : '') + ' ' + at(top[i]) + ' r="' + (i === hit ? r + 6 : r).toFixed(1) + '"/>'
                 + '<circle class="is-row-a' + (i === vial ? ' is-vial' : '') + '" ' + at(bottom[i]) + ' r="' + r.toFixed(1) + '"/>';
@@ -877,103 +1011,86 @@
                     + esc(stepLabel(current, i)) + '</text>';
             }
         }
+        if (!res) html += '<text x="' + GUIDE.cx + '" y="' + (GUIDE.cy + r + 26).toFixed(0) + '">flacon ici</text>';
         var svg = $('[data-card]');
         svg.innerHTML = html;
         svg.classList.toggle('is-locked', !!(res && res.aligned));
     }
 
+    // La valeur d'une lecture sur la carte : celle de la case entourée, pour que l'image et le chiffre disent
+    // la même chose.
+    function cardReading(res, t) {
+        var last = current.steps.length - 1;
+        var hit = Math.max(0, Math.min(last, Math.round(t))), s = current.steps[hit];
+        return { hit: hit, reading: { value: s.v, lt: !!s.lt, gt: hit === last && t > last - 0.04, hex: Color.labToHex(res.sample) } };
+    }
+
     function onCardFrame(res) {
-        var test = current;
-        var tip = $('[data-cam-tip]');
-        var problem = !res.aligned ? 'Cale les cercles sur les cases de la carte'
-            : res.clipped ? 'Trop de lumière : évite le reflet sur la carte'
-            : res.vial < 0 ? 'Pose le flacon sur un rond blanc de la rangée A'
-            : res.t == null ? 'Flacon illisible : centre-le sur son rond'
-            : res.d > MAX_D_CARD ? 'La couleur du flacon n\'est pas sur cette carte'
+        var tip = $('[data-cam-tip]'), box = $('[data-cam]');
+        // Au bout d'un moment sans photo, on propose de la prendre à la main.
+        if (Date.now() - card.since > 8000) $('[data-action="force-photo"]').hidden = false;
+        var problem = !res.aligned ? 'Cale les ronds sur ceux de la carte'
+            : res.clipped ? 'Trop de reflet : bouge un peu'
+            : res.vial < 0 ? 'Pose le flacon sur un rond blanc'
+            : res.t == null ? 'Mets le flacon bien au milieu du rond'
+            : res.d > MAX_D_CARD ? 'Couleur inconnue : est-ce la bonne carte ?'
             : null;
         if (problem) {
             card.ts = [];
             card.last = null;
-            reading = null;
             drawGuide(res.aligned ? res : null);
-            resetReadUi();
+            box.classList.remove('is-stable');
             tip.textContent = problem;
             tip.classList.toggle('is-warn', res.aligned);
-            // Le bouton reste utilisable : il prend la photo telle quelle, sans calage sûr.
-            $('[data-action="save-read"]').disabled = false;
             return;
         }
         card.ts.push(res.t);
         if (card.ts.length > 6) card.ts.shift();
         var steady = card.ts.length >= 5 && Math.max.apply(null, card.ts) - Math.min.apply(null, card.ts) < 0.4;
         var t = card.ts.reduce(function (a, b) { return a + b; }, 0) / card.ts.length;
-        var v = valueFromT(test, t), z = zoneFor(test, v.value), hex = Color.labToHex(res.sample);
-
-        $('[data-read-swatch]').style.background = hex;
-        $('[data-read-num]').textContent = v.text;
-        setPin(t);
-        var st = $('[data-read-state]');
-        st.textContent = LEVEL_NAME[z.level];
-        st.className = 'read__state is-' + z.level;
-        $('[data-read-msg]').textContent = z.text;
-        drawGuide(res, Math.round(t));
-        tip.textContent = steady ? 'Carte calée' : 'Carte calée, ne bouge plus…';
+        card.last = cardReading(res, t);
+        drawGuide(res, card.last.hit);
+        tip.textContent = 'Parfait, ne bouge plus…';
         tip.classList.remove('is-warn');
-        $('[data-cam]').classList.add('is-stable');
-        $('[data-action="save-read"]').disabled = false;
-        card.last = { hit: Math.round(t), reading: { value: v.value, lt: v.lt, gt: v.gt, hex: hex } };
-        if (steady) freezeCard();
+        box.classList.add('is-stable');
+        if (steady) capture(false);
     }
 
     // Photo demandée à la main alors que la carte n'est pas calée de façon sûre : on lit quand même
-    // l'image telle qu'elle est (flacon supposé au milieu s'il n'est pas repéré), et on le dit.
+    // l'image telle qu'elle est (flacon supposé au milieu s'il n'est pas repéré), et on demande confirmation.
     function forceCard() {
+        if (card.last) { capture(false); return; }
         var res;
         try {
             res = Color.readCard(card.ctx.getImageData(0, 0, CW, CH).data, CW, CH, { cx: GUIDE.cx, cy: GUIDE.cy, s: GUIDE.s, force: true });
         } catch (e) { res = null; }
-        if (!res || res.t == null) { toast('Rien de lisible : cale les cercles sur les cases de la carte.'); return; }
-        var v = valueFromT(current, res.t), z = zoneFor(current, v.value), hex = Color.labToHex(res.sample);
-        $('[data-read-swatch]').style.background = hex;
-        $('[data-read-num]').textContent = v.text;
-        setPin(res.t);
-        var st = $('[data-read-state]');
-        st.textContent = LEVEL_NAME[z.level];
-        st.className = 'read__state is-' + z.level;
-        $('[data-read-msg]').textContent = 'Carte mal calée : vérifie que la case entourée est la bonne avant d\'enregistrer.';
-        drawGuide(res, Math.round(res.t));
-        card.last = { hit: Math.round(res.t), unsure: true, reading: { value: v.value, lt: v.lt, gt: v.gt, hex: hex } };
-        freezeCard();
+        // Rien de lisible, ou une couleur qui n'est pas sur la carte : autant la choisir à la main.
+        if (!res || res.t == null || res.d > MAX_D_CARD) {
+            setStep('pick');
+            toast('Je n\'arrive pas à lire la carte. Choisis la couleur toi-même.');
+            return;
+        }
+        card.last = cardReading(res, res.t);
+        drawGuide(res, card.last.hit);
+        capture(true);
     }
 
-    // La photo : l'image s'arrête sur la carte calée, la case qui correspond reste entourée.
-    function freezeCard() {
+    // La photo : on garde l'image, la case qui correspond entourée, et on passe au résultat.
+    function capture(unsure) {
         if (!card.last || card.frozen) return;
         card.frozen = card.last;
-        reading = card.last.reading;
-        var video = $('[data-video]');
-        try { video.pause(); } catch (e) { /* flux déjà arrêté */ }
-        $('[data-cam]').classList.add('is-frozen');
-        var tip = $('[data-cam-tip]');
-        tip.textContent = (card.frozen.unsure ? 'Sans calage sûr : case « ' : 'Photo prise : case « ') + stepLabel(current, card.frozen.hit) + ' » entourée';
-        tip.classList.toggle('is-warn', !!card.frozen.unsure);
-        var saveBtn = $('[data-action="save-read"]');
-        saveBtn.textContent = 'Enregistrer la mesure';
-        saveBtn.disabled = false;
-        $('[data-action="retake"]').hidden = false;
-        vibrate(40);
+        var box = $('[data-cam]'), url = '';
+        try { url = card.canvas.toDataURL('image/jpeg', 0.82); } catch (e) { url = ''; }
+        box.style.backgroundImage = url ? 'url("' + url + '")' : '';
+        box.classList.add('is-photo');
+        var r = card.last.reading;
+        showResult({ value: r.value, lt: r.lt, gt: r.gt, hex: r.hex, src: 'camera', photo: true, unsure: !!unsure });
     }
 
-    function retake() {
-        card.frozen = null;
-        card.last = null;
-        card.ts = [];
-        reading = null;
-        resetReadUi();
-        setPin(null);
-        if (current && modeOf(current) === 'card') drawGuide(null);
-        var video = $('[data-video]');
-        if (video.srcObject) { var p = video.play(); if (p && p.catch) p.catch(function () { /* relancé au prochain geste */ }); }
+    function clearPhoto() {
+        var box = $('[data-cam]');
+        box.style.backgroundImage = '';
+        box.classList.remove('is-photo', 'is-stable');
     }
 
     // Écran allumé pendant la visée (navigateur ; l'appli Android passe par le pont).
@@ -1042,24 +1159,24 @@
             save();
             toast(done === test.steps.length ? 'Test étalonné sur ta carte' : done + ' case' + (done > 1 ? 's' : '') + ' étalonnée' + (done > 1 ? 's' : ''));
         }
-        $('[data-test-sub]').innerHTML = subLabel(test);
-        renderScale();
+        $('[data-aim-scale]').innerHTML = scaleHtml(test);
         resetReadUi();
     }
 
     // ------------------------------------------------------------------ gouttes
-
     function renderDrops() {
         var test = current;
+        $('[data-drops-list]').innerHTML = '<li>' + esc(test.prep[0]) + '</li>'
+            + '<li>Ajoute le réactif <b>goutte à goutte</b>, en remuant. Touche le rond à chaque goutte.</li>'
+            + '<li>Arrête quand l\'eau passe ' + esc(test.change) + '.</li>';
         $('[data-drops-count]').textContent = drops;
         $('.drops__lbl').textContent = drops > 1 ? 'gouttes' : 'goutte';
-        var value = drops * test.perDrop;
-        $('[data-drops-val]').textContent = drops ? fmt(value) + ' ' + test.unit : 'Aucune goutte comptée';
-        $('[data-drops-msg]').textContent = drops ? zoneFor(test, value).text : '';
         $('[data-action="save-drops"]').disabled = !drops;
+        $('[data-action="drop-undo"]').hidden = !drops;
     }
 
     // ------------------------------------------------------------------ minuteur
+    // Un minuteur par test : on peut lancer les nitrates, puis faire les nitrites pendant qu'ils attendent.
 
     var audio = null;
     function beep() {
@@ -1077,14 +1194,20 @@
         } catch (e) { /* pas de son */ }
     }
 
+    var READY_FOR = 30 * 60000; // un test reste « prêt à lire » une demi-heure après la sonnerie
+
     function waitOf(test) { return state.waits[test.id] || test.wait || 300; }
 
+    // Le numéro du minuteur d'un test côté Android (alarme et notification).
+    function slotOf(test) { return TESTS.indexOf(test) + 1; }
+
     function startTimer(test, seconds) {
-        state.timer = { test: test.id, end: Date.now() + seconds * 1000 };
+        state.timers[test.id] = Date.now() + seconds * 1000;
+        delete state.ready[test.id];
         save();
         if (native) {
-            var res = Native.startTimer(test.name + ' : c\'est prêt, tu peux lire le test', seconds);
-            if (res === 'permission') toast('Autorise les notifications pour que le minuteur sonne téléphone verrouillé.');
+            var res = Native.startTimer(slotOf(test), test.name + ' : c\'est prêt, tu peux lire le test', seconds);
+            if (res === 'permission') toast('Autorise les notifications pour être prévenu.');
         } else {
             try {
                 var AC = window.AudioContext || window.webkitAudioContext;
@@ -1092,118 +1215,72 @@
                 if (audio && audio.state === 'suspended') audio.resume();
             } catch (e) { audio = null; }
         }
-        renderTimer();
     }
 
-    function cancelTimer() {
-        state.timer = null;
+    function cancelTimer(test) {
+        delete state.timers[test.id];
         save();
-        Native.cancelTimer();
-        renderTimer();
+        Native.cancelTimer(slotOf(test));
     }
 
-    function renderTimer() {
-        var t = state.timer;
-        var left = t ? (t.end - Date.now()) / 1000 : 0;
-        var label = $('[data-timer-label]');
-        if (label) label.textContent = t && current && t.test === current.id ? clock(left) : 'Minuteur';
-        var banner = $('[data-timer-banner]');
-        if (t && view === 'home') {
-            var test = testById(t.test);
-            banner.hidden = false;
-            banner.setAttribute('data-test', t.test);
-            banner.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5l3 2M9 2.5h6M12 5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/></svg>'
-                + '<span>' + symHtml(test.sym) + ' · temps d\'attente</span><b>' + clock(left) + '</b>';
-        } else banner.hidden = true;
+    // Les chiffres qui défilent : sur l'accueil et sur l'écran d'attente.
+    function renderClocks() {
+        if (view === 'home') {
+            $$('[data-clock]').forEach(function (el) {
+                var id = el.getAttribute('data-clock');
+                if (state.timers[id]) el.textContent = clock(leftOf(id));
+            });
+        }
+        if (view === 'test' && step === 'wait') renderWait();
     }
 
     function tick() {
-        var t = state.timer;
-        if (!t) return;
-        if (Date.now() >= t.end) {
-            var test = testById(t.test), late = Date.now() - t.end;
-            state.timer = null;
-            save();
+        var now = Date.now(), changed = false;
+        Object.keys(state.timers).forEach(function (id) {
+            var end = state.timers[id];
+            if (now < end) return;
+            var test = testById(id), late = now - end;
+            delete state.timers[id];
+            changed = true;
+            if (!test || late > READY_FOR) return;
+            state.ready[id] = end;
             if (late < 60000) {
                 if (!native) { beep(); vibrate([250, 120, 250, 120, 250]); }
                 else vibrate(60);
             }
-            toast(test.name + ' : c\'est prêt, tu peux lire le test', current && current.id === test.id ? null : {
-                label: 'Ouvrir', onClick: function () { if (view === 'test') leaveTest(); openTest(test.id); }
-            });
+            if (view === 'test' && current === test) {
+                if (step === 'wait') setStep(readStep(test));
+            } else if (late < 60000) {
+                toast(test.name + ' est prêt', {
+                    label: 'Lire',
+                    onClick: function () { if (view === 'test') leaveTest(); openTest(id); }
+                });
+            }
+        });
+        Object.keys(state.ready).forEach(function (id) {
+            if (now - state.ready[id] > READY_FOR) { delete state.ready[id]; changed = true; }
+        });
+        if (changed) {
+            save();
+            if (view === 'home') renderHome();
         }
-        renderTimer();
+        renderClocks();
     }
     setInterval(tick, 500);
 
-    function timerSheet() {
-        var test = current, t = state.timer;
-        if (t) {
-            var other = testById(t.test);
-            openSheet('<h3>Minuteur en cours</h3><p>' + esc(other.name) + ' : encore ' + clock((t.end - Date.now()) / 1000) + '.</p>'
-                + '<div class="btn-col"><button type="button" class="btn btn--danger" data-action="timer-stop">Arrêter le minuteur</button>'
-                + '<button type="button" class="btn" data-action="sheet-close">Fermer</button></div>');
-            return;
-        }
-        var minutes = Math.round(waitOf(test) / 60);
-        var draw = function () {
-            openSheet('<h3>Temps d\'attente</h3><p>Le temps que la couleur se développe, d\'après la notice du test. Le réglage est retenu.</p>'
-                + '<div class="stepper"><button type="button" class="icon-btn" data-step="-1" aria-label="Une minute de moins">−</button>'
-                + '<b>' + minutes + ' <small>min</small></b>'
-                + '<button type="button" class="icon-btn" data-step="1" aria-label="Une minute de plus">+</button></div>'
-                + '<div class="btn-col"><button type="button" class="btn btn--primary" data-action="timer-start">Démarrer</button></div>');
-            $$('[data-step]', $('[data-sheet]')).forEach(function (b) {
-                b.addEventListener('click', function () {
-                    minutes = Math.max(1, Math.min(60, minutes + Number(b.getAttribute('data-step'))));
-                    $('.stepper b').innerHTML = minutes + ' <small>min</small>';
-                });
-            });
-            $('[data-action="timer-start"]').addEventListener('click', function (e) {
-                e.stopPropagation();
-                state.waits[test.id] = minutes * 60;
-                closeSheet();
-                startTimer(test, minutes * 60);
-                toast('Minuteur lancé : ' + minutes + ' min');
-            });
-        };
-        draw();
-    }
-
     // ------------------------------------------------------------------ feuilles du test
-
-    function manualSheet() {
-        var test = current;
-        openSheet('<h3>Saisir à la main</h3><p>Touche la case de la carte qui ressemble le plus à ton flacon.</p>'
-            + '<div class="picks">' + test.steps.map(function (s, i) {
-                return '<button type="button" class="pick" data-pick="' + i + '"><span style="background:' + stepHex(test, i) + '"></span>'
-                    + esc(stepLabel(test, i)) + '</button>';
-            }).join('') + '</div>');
-    }
-
+    // Options de la lecture « flacon seul » : étalonner sur la carte, ou revenir au mode simple.
     function menuSheet() {
         var test = current;
         var has = !!state.calib[test.id];
-        var html = '<h3>' + esc(test.name) + '</h3>';
-        if (test.kind === 'color') {
-            var onCard = modeOf(test) === 'card';
-            html += '<div class="menu">';
-            if (test.card) {
-                html += '<button type="button" data-action="mode-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>'
-                    + (onCard
-                        ? '<span>Lire sans la carte<small>Flacon seul sur une feuille blanche. Demande un étalonnage.</small></span>'
-                        : '<span>Lire sur la carte<small>Flacon posé sur la carte JBL : rien à étalonner.</small></span>')
-                    + '</button>';
-            }
-            if (!onCard) {
-                html += '<button type="button" data-action="calib-start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M9 12h6M12 9v6"/></svg>'
-                    + '<span>' + (has ? 'Refaire l\'étalonnage' : 'Étalonner sur ma carte') + '<small>Vise chaque case de ta carte de couleurs JBL, une fois pour toutes.</small></span></button>'
-                    + (has ? '<button type="button" data-action="calib-clear"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>'
-                        + '<span>Effacer l\'étalonnage<small>Revenir aux couleurs de départ.</small></span></button>' : '');
-            }
-            html += '</div>';
-        }
-        html += '<div class="btn-col"><button type="button" class="btn" data-action="sheet-close">Fermer</button></div>';
-        openSheet(html);
+        openSheet('<h3>' + esc(test.name) + '</h3><div class="menu">'
+            + '<button type="button" data-action="calib-start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M9 12h6M12 9v6"/></svg>'
+            + '<span>' + (has ? 'Refaire l\'étalonnage' : 'Étalonner sur ma carte') + '<small>Vise chaque couleur de ta carte, une fois pour toutes.</small></span></button>'
+            + (has ? '<button type="button" data-action="calib-clear"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>'
+                + '<span>Effacer l\'étalonnage</span></button>' : '')
+            + '<button type="button" data-action="mode-toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>'
+            + '<span>' + (test.card ? 'Lire sur la carte' : 'Choisir la couleur à la main') + '<small>Le plus simple.</small></span></button>'
+            + '</div><div class="btn-col"><button type="button" class="btn" data-action="sheet-close">Fermer</button></div>');
     }
 
     // ------------------------------------------------------------------ réglages
@@ -1214,11 +1291,9 @@
                 + '<span class="switch__name">' + esc(t.name) + (state.calib[t.id] ? ' <span class="switch__tag">étalonné</span>' : '') + '</span>'
                 + '<input type="checkbox" data-toggle-test="' + t.id + '"' + (state.hidden[t.id] ? '' : ' checked') + '></label>';
         }).join('');
-        var done = TESTS.filter(function (t) { return state.calib[t.id]; }).map(function (t) { return t.name; });
-        $('[data-calib-summary]').textContent = done.length ? 'Étalonnés : ' + done.join(', ') + '.' : 'Aucun test étalonné pour l\'instant.';
         var n = state.measures.length;
-        $('[data-storage-info]').textContent = (n ? n + (n > 1 ? ' mesures enregistrées' : ' mesure enregistrée') : 'Aucune mesure enregistrée')
-            + ' sur ce téléphone. Rien n\'est envoyé ailleurs.';
+        $('[data-storage-info]').textContent = (n ? n + (n > 1 ? ' mesures' : ' mesure') : 'Aucune mesure')
+            + ' sur ce téléphone. Rien ne part ailleurs.';
         $('[data-app-version]').textContent = APP_VERSION + (native ? ' · Android ' + Native.version() : '');
         $('[data-web-card]').hidden = native;
         renderUpdateCard();
@@ -1255,7 +1330,8 @@
                 + '<button type="button" class="btn" data-action="sheet-close">Annuler</button></div>');
             $('[data-action="import-ok"]').addEventListener('click', function (e) {
                 e.stopPropagation();
-                next.timer = null;
+                next.timers = {};
+                next.ready = {};
                 state = next;
                 save();
                 closeSheet();
@@ -1381,7 +1457,6 @@
     }
 
     // ------------------------------------------------------------------ actions
-
     var ACTIONS = {
         back: function () {
             if (!native && history.state && history.state.test) history.back();
@@ -1389,7 +1464,18 @@
         },
         'test-menu': menuSheet,
         'sheet-close': closeSheet,
-        'result-done': function () { closeSheet(); ACTIONS.back(); },
+
+        // préparer, attendre
+        'prep-done': function () {
+            startTimer(current, waitOf(current));
+            setStep('wait');
+        },
+        'skip-wait': function () {
+            if (state.timers[current.id]) cancelTimer(current);
+            setStep(readStep(current));
+        },
+
+        // lire
         'cam-retry': function () { stopCamera(); startCamera(); },
         torch: function (btn) {
             cam.torch = !cam.torch;
@@ -1404,30 +1490,35 @@
             applyCam({ zoom: cam.zoom });
             btn.textContent = cam.zoom + '×';
         },
+        'force-photo': forceCard,
         'save-read': function () {
-            if (current && modeOf(current) === 'card' && !card.frozen) {
-                if (card.last) freezeCard(); else forceCard();
-                return;
-            }
             if (!reading || !current) return;
-            var m = addMeasure(current, reading.value, { lt: reading.lt, gt: reading.gt, hex: reading.hex, src: 'camera' });
-            showResult(current, m);
+            showResult({ value: reading.value, lt: reading.lt, gt: reading.gt, hex: reading.hex, src: 'camera', approx: reading.approx });
         },
-        retake: retake,
+        pick: function () { setStep('pick'); },
+        'pick-alt': function () {
+            // carte sans ronds : la lecture à l'appareil photo se fait flacon seul, et demande un étalonnage
+            if (modeOf(current) === 'pick') { state.modes[current.id] = 'aim'; save(); }
+            setStep('read');
+        },
         'mode-toggle': function () {
-            if (modeOf(current) === 'card') state.modes[current.id] = 'aim';
-            else delete state.modes[current.id];
+            delete state.modes[current.id];
             save();
             closeSheet();
-            calib.on = false;
-            setCalibUi(false);
-            stopCamera();
-            setupReadMode();
-            startCamera();
+            setStep(readStep(current));
         },
-        manual: manualSheet,
-        timer: timerSheet,
-        'timer-stop': function () { closeSheet(); cancelTimer(); toast('Minuteur arrêté'); },
+
+        // résultat
+        'result-done': function () { commitResult(); ACTIONS.back(); },
+        'result-redo': function () {
+            var src = result && result.src;
+            dropResult();
+            if (src === 'drops') { drops = 0; setStep('drops'); }
+            else setStep('read');
+        },
+        'result-fix': function () { dropResult(); setStep('pick'); },
+
+        // étalonnage (flacon seul)
         'calib-start': function () { closeSheet(); startCalibration(); },
         'calib-clear': function () {
             delete state.calib[current.id];
@@ -1444,25 +1535,25 @@
         },
         'calib-skip': calibNext,
         'calib-done': function () { endCalibration(true); },
+
+        // gouttes
         drop: function () { drops++; vibrate(12); renderDrops(); },
         'drop-undo': function () { drops = Math.max(0, drops - 1); renderDrops(); },
-        'drop-reset': function () { drops = 0; renderDrops(); },
         'save-drops': function () {
             if (!drops || !current) return;
-            var m = addMeasure(current, drops * current.perDrop, { src: 'drops' });
-            drops = 0;
-            renderDrops();
-            showResult(current, m);
+            showResult({ value: drops * current.perDrop, src: 'drops' });
         },
+
+        // réglages
         export: exportData,
         import: function () { $('[data-import-input]').click(); },
         wipe: function () {
-            openSheet('<h3>Tout effacer ?</h3><p>Les mesures, les étalonnages et les réglages enregistrés sur ce téléphone seront supprimés. Exporte une sauvegarde avant si tu veux les garder.</p>'
+            openSheet('<h3>Tout effacer ?</h3><p>Toutes tes mesures seront supprimées de ce téléphone.</p>'
                 + '<div class="btn-col"><button type="button" class="btn btn--danger" data-action="wipe-ok">Tout effacer</button>'
                 + '<button type="button" class="btn" data-action="sheet-close">Annuler</button></div>');
         },
         'wipe-ok': function () {
-            Native.cancelTimer();
+            TESTS.forEach(function (t) { Native.cancelTimer(slotOf(t)); });
             state = emptyState();
             save();
             closeSheet();
@@ -1488,8 +1579,7 @@
             deleteMeasure(el.getAttribute('data-del'));
         } else if (el.hasAttribute('data-pick')) {
             var i = Number(el.getAttribute('data-pick')), s = current.steps[i];
-            closeSheet();
-            showResult(current, addMeasure(current, s.v, { lt: !!s.lt, src: 'manual', hex: stepHex(current, i) }));
+            showResult({ value: s.v, lt: !!s.lt, hex: stepHex(current, i), src: 'manual' });
         } else if (el.hasAttribute('data-test')) {
             openTest(el.getAttribute('data-test'));
         }
@@ -1510,7 +1600,7 @@
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) {
             stopCamera();
-        } else if (view === 'test' && current && current.kind === 'color') {
+        } else if (view === 'test' && step === 'read') {
             startCamera();
             requestWake();
         }
@@ -1519,7 +1609,7 @@
 
     window.addEventListener('popstate', function () {
         closeSheet();
-        if (view === 'test') { calib.on = false; setCalibUi(false); leaveTest(); }
+        if (view === 'test') leaveTest();
     });
 
     // Appelé par l'appli Android : geste Retour, retour au premier plan.
@@ -1534,9 +1624,9 @@
     // ------------------------------------------------------------------ démarrage
 
     show('home');
+    tick();
     if (native) {
         checkUpdate(true);
-        if (state.timer && state.timer.end <= Date.now()) tick();
     } else if ('serviceWorker' in navigator && location.protocol === 'https:') {
         navigator.serviceWorker.register('./sw.js').catch(function () { /* hors ligne indisponible */ });
     }

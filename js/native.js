@@ -35,9 +35,10 @@
         },
         // Écran allumé pendant la lecture d'un test.
         keepAwake: function (on) { call('keepAwake', !!on); },
-        // Minuteur du temps d'attente : une notification sonne même appli fermée.
-        startTimer: function (label, seconds) { return call('startTimer', String(label), Math.round(seconds)); },
-        cancelTimer: function () { call('cancelTimer'); },
+        // Minuteur du temps d'attente : une notification sonne même appli fermée. slot = un numéro par test,
+        // pour que plusieurs tests puissent attendre en même temps.
+        startTimer: function (slot, label, seconds) { return call('startTimer', Number(slot), String(label), Math.round(seconds)); },
+        cancelTimer: function (slot) { call('cancelTimer', Number(slot)); },
         canInstallPackages: function () { return call('canInstallPackages') === true; },
         requestInstallPermission: function () { call('requestInstallPermission'); },
         installApk: function (blob) {

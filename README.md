@@ -9,12 +9,16 @@ Projet indépendant, sans lien avec JBL. Les valeurs et les repères sont indica
 
 ## Lire un test
 
-1. Fais le test comme d'habitude (eau, réactifs, temps d'attente : l'appli rappelle la marche à suivre et propose un minuteur).
-2. Pose le flacon **sur un rond blanc de la rangée du bas (A)** de la carte, de préférence celui du milieu. Un seul flacon suffit.
-3. Tiens le téléphone à plat au-dessus de la carte et cale les cercles de l'écran sur les cases. La photo se prend toute seule dès que la lecture est stable ; la case de la rangée du haut (B) qui correspond est entourée.
-4. « Enregistrer la mesure ». Si la case entourée n'est pas la bonne, « Reprendre la photo » ou « À la main ».
+L'appli guide pas à pas : un écran, une consigne, un bouton.
 
-La comparaison se fait dans la même photo, entre le flacon et les cases de la carte : l'éclairage et l'appareil photo comptent donc très peu, et il n'y a rien à étalonner. Pour une eau très teintée (tourbe, racines), mieux vaut la méthode de la notice avec le flacon témoin.
+1. **Préparer** : les gestes du test, un par ligne (eau, réactifs). « C'est fait » lance le minuteur.
+2. **Attendre** : le temps qui reste s'affiche en grand, le téléphone sonne quand c'est prêt. On peut lancer un autre test pendant ce temps : chaque test a son minuteur, et l'accueil montre ce qui attend et ce qui est prêt.
+3. **Lire** : flacon **ouvert**, posé sur un rond blanc de la carte (celui du milieu de préférence), téléphone à plat au-dessus. La photo se prend toute seule ; la case qui correspond est entourée.
+4. **Résultat** : la valeur de la case entourée, ce qu'elle veut dire, et la mesure est enregistrée. « Reprendre la photo » ou « Ce n'est pas la bonne couleur » la remplacent.
+
+Si la photo ne part pas, un bouton permet de la prendre à la main (l'appli demande alors de confirmer la case), et on peut toujours choisir la couleur soi-même.
+
+La comparaison se fait dans la même photo, entre le flacon et les cases de la carte : l'éclairage et l'appareil photo comptent donc très peu, il n'y a rien à étalonner, et un seul flacon suffit. Pour une eau très teintée (tourbe, racines), mieux vaut la méthode de la notice avec le flacon témoin.
 
 Conseils : lumière du jour ou lampe blanche, pas de reflet sur les cases, pas d'ombre du téléphone sur la carte (la lampe du téléphone aide dans la pénombre).
 
@@ -22,15 +26,15 @@ Conseils : lumière du jour ou lampe blanche, pas de reflet sur les cases, pas d
 
 | Test | Lecture |
 | --- | --- |
-| NO₃, NO₂, NH₄, PO₄, Fe, SiO₂, Cu, pH 6,0–7,6, pH 7,4–9,0 | sur la carte (9 cases) |
-| pH 3,0–10, O₂ | sans carte : flacon seul sur une feuille blanche, après étalonnage sur les cases de la carte |
+| NO₃, NO₂, NH₄, PO₄, Fe, SiO₂, Cu, pH 6,0–7,6, pH 7,4–9,0 | photo sur la carte (9 cases) |
+| pH 3,0–10, O₂ | on touche la couleur la plus proche de celle du flacon (au choix : appareil photo, flacon seul sur une feuille blanche, après étalonnage sur la carte) |
 | KH, GH | compteur de gouttes |
 
-Avec un pH et un KH enregistrés, l'appli estime aussi le CO₂ dissous. Les autres tests peuvent se lire sans carte (menu ⋮ du test), ou se saisir à la main.
+Avec un pH et un KH enregistrés, l'appli estime aussi le CO₂ dissous.
 
 ## Application Android
 
-Même interface, embarquée dans une petite application (WebView), avec en plus : minuteur qui sonne même téléphone verrouillé, écran qui reste allumé pendant la lecture, export de la sauvegarde dans Téléchargements, mise à jour intégrée.
+Même interface, embarquée dans une petite application (WebView), avec en plus : minuteurs qui sonnent même téléphone verrouillé, écran qui reste allumé pendant la lecture, export de la sauvegarde dans Téléchargements, mise à jour intégrée.
 
 Mise à jour : l'application vérifie `dist/version.json` à chaque ouverture. Si une version plus récente existe, elle propose « Mettre à jour » (aussi dans Réglages → Application) : l'APK est téléchargé, vérifié (même application, même clé de signature), puis Android affiche sa fenêtre de confirmation. Les données sont conservées.
 
@@ -67,12 +71,12 @@ python -m http.server 5184  # puis http://localhost:5184
 `?demo=<couleur hex>` remplace la caméra par une image de synthèse (carte et flacon), `&vial=0..8` choisit le rond où est posé le flacon.
 
 ```
-index.html           Interface (Mesurer, Suivi, Réglages, écran de test)
+index.html           Interface (Tests, Suivi, Réglages, test pas à pas)
 css/app.css          Styles, thèmes clair et sombre
 css/playground.css   Kit commun du playground (copie)
 js/color.js          Mesure : Lab, lecture de la carte, lecture sans carte
 js/tests.js          Les tests : échelles, temps d'attente, repères
-js/app.js            Interface : caméra, lecture, minuteur, suivi, réglages, mise à jour
+js/app.js            Interface : étapes d'un test, caméra, minuteurs, suivi, réglages, mise à jour
 js/native.js         Pont vers l'application Android
 sw.js                Service worker (hors ligne)
 android/             Application Android (WebView + pont natif), projet Gradle
@@ -84,7 +88,8 @@ tools/               Tests et script de publication
 
 - Carte attendue : celle à 9 cases et 9 ronds des tests JBL actuels. Une carte d'une autre forme ne sera pas reconnue ; « À la main » reste possible.
 - Le flacon est haut : s'il est loin du centre de l'image, on le voit de biais. D'où le conseil du rond du milieu, téléphone à l'aplomb.
-- Les couleurs intégrées (lecture sans carte) viennent de photos des cartes : approximatives tant que le test n'est pas étalonné sur sa vraie carte.
+- Sur la carte, la valeur est celle de la case entourée : pas de valeur intermédiaire.
+- Les couleurs affichées (choix à la main, lecture flacon seul) viennent de photos des cartes : approximatives ; la lecture flacon seul demande un étalonnage sur la vraie carte.
 - Potassium (test de turbidité) et magnésium ne sont pas pris en charge.
 
 ## Licence
