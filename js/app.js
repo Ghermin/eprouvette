@@ -3,7 +3,7 @@
 (function () {
     'use strict';
 
-    var APP_VERSION = '1.2.0';
+    var APP_VERSION = '1.3.0';
     var STORE_KEY = 'eprouvette.v1';
     var SITE_URL = 'https://ghermin.github.io/eprouvette/';
     var UPDATE_INFO_URL = SITE_URL + 'dist/version.json';
@@ -368,42 +368,104 @@
         }).join('') + '</ul>';
     }
 
-    // Courbe des dernières mesures. Tests à carte : l'axe suit les cases de l'échelle (régulier à l'œil).
-    function sparkHtml(test, list) {
-        var pts = list.slice(0, 24).reverse();
-        if (pts.length < 2) return '';
-        var W = 320, H = 70, pad = 8;
-        var pos = function (v) { return test.kind === 'color' ? Color.positionOf(test.steps, v) : v; };
-        var ys = pts.map(function (m) { return pos(m.value); });
-        var lo, hi;
-        if (test.kind === 'color') { lo = 0; hi = test.steps.length - 1; }
-        else { lo = Math.min.apply(null, ys); hi = Math.max.apply(null, ys); if (hi - lo < 4) { hi = lo + 4; } lo = Math.max(0, lo - 1); }
-        var x = function (i) { return pad + i * (W - 2 * pad) / (pts.length - 1); };
-        var y = function (p) { return H - pad - (p - lo) / (hi - lo || 1) * (H - 2 * pad); };
-        var d = ys.map(function (p, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p).toFixed(1); }).join('');
-        var zone = '';
+    // Courbe des dernières mesures d'un test, dans le temps. Tests à couleurs : l'axe suit les cases de
+    // l'échelle (régulier à l'œil) ; gouttes : l'axe est linéaire. La bande verte est la zone conseillée.
+    // charts garde les points tracés, pour lire une mesure en touchant la courbe.
+    var charts = {};
+    var CHART_H = 172;
+
+    function chartHtml(test, list, W) {
+        var pts = list.slice(0, 30).reverse();
+        var H = CHART_H, top = 26, bottom = 28, right = 12, i;
+        var onScale = test.kind === 'color';
+        var pos = function (v) { return onScale ? Color.positionOf(test.steps, v) : v; };
+        var lo = 0, hi, ticks = [];
+        if (onScale) {
+            hi = test.steps.length - 1;
+            var count = Math.min(5, hi + 1);
+            for (i = 0; i < count; i++) {
+                var idx = Math.round(i * hi / (count - 1));
+                ticks.push({ p: idx, label: stepLabel(test, idx) });
+            }
+        } else {
+            hi = Math.max(8, Math.ceil(Math.max.apply(null, pts.map(function (m) { return m.value; })) / 4) * 4);
+            for (i = 0; i <= 4; i++) ticks.push({ p: hi * i / 4, label: fmt(hi * i / 4, 0) });
+        }
+        var left = 10 + 7.3 * Math.max.apply(null, ticks.map(function (t) { return t.label.length; }));
+        var t0 = Date.parse(pts[0].at), t1 = Date.parse(pts[pts.length - 1].at), span = t1 - t0;
+        var x = function (m) { return span > 0 ? left + (Date.parse(m.at) - t0) / span * (W - left - right) : (left + W - right) / 2; };
+        var y = function (p) { return H - bottom - (Math.max(lo, Math.min(hi, p)) - lo) / (hi - lo) * (H - top - bottom); };
+        var f = function (v) { return v.toFixed(1); };
+
+        var html = '', zoneLabel = '';
+        // la zone conseillée
         var okZone = test.zones.filter(function (z) { return z.level === 'ok'; })[0];
         if (okZone) {
-            var idx = test.zones.indexOf(okZone);
-            var from = idx ? pos(test.zones[idx - 1].upTo) : lo;
-            var to = okZone.upTo === Infinity ? hi : pos(okZone.upTo);
-            var y1 = y(Math.min(hi, to)), y2 = y(Math.max(lo, from));
-            if (y2 > y1) zone = '<rect class="spark__zone" x="0" width="' + W + '" y="' + y1.toFixed(1) + '" height="' + (y2 - y1).toFixed(1) + '" rx="4"/>';
+            var zi = test.zones.indexOf(okZone);
+            var y1 = y(okZone.upTo === Infinity ? hi : pos(okZone.upTo)), y2 = y(zi ? pos(test.zones[zi - 1].upTo) : lo);
+            if (y2 - y1 >= 2) {
+                html += '<rect class="chart__zone" x="' + f(left) + '" y="' + f(y1) + '" width="' + f(W - left - right) + '" height="' + f(y2 - y1) + '" rx="4"/>';
+                zoneLabel = y2 - y1 >= 18 ? '<text class="chart__zone-lbl" x="' + f(left + 6) + '" y="' + f(y1 + 14) + '">conseillé</text>' : '';
+            }
         }
-        var last = pts[pts.length - 1];
-        var lvl = zoneFor(test, last.value).level;
-        return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Évolution des ' + pts.length + ' dernières mesures">'
-            + zone + '<path class="spark__line" d="' + d + '"/>'
-            + '<circle class="spark__dot" cx="' + x(pts.length - 1).toFixed(1) + '" cy="' + y(ys[ys.length - 1]).toFixed(1) + '" r="5" style="fill:var(--' + (lvl === 'info' ? 'pg-muted' : lvl) + ')"/></svg>';
+        // graduations
+        ticks.forEach(function (t) {
+            html += '<line class="chart__grid" x1="' + f(left) + '" x2="' + f(W - right) + '" y1="' + f(y(t.p)) + '" y2="' + f(y(t.p)) + '"/>'
+                + '<text class="chart__tick" x="' + f(left - 8) + '" y="' + f(y(t.p) + 4) + '" text-anchor="end">' + esc(t.label) + '</text>';
+        });
+        html += zoneLabel;
+        // dates : la première et la dernière (l'heure si plusieurs mesures tiennent dans la même journée)
+        var sameDay = span > 0 && new Date(t0).toDateString() === new Date(t1).toDateString();
+        var day = function (ms) {
+            return sameDay ? new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+                : new Date(ms).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+        };
+        if (span > 0) {
+            html += '<text class="chart__tick" x="' + f(left) + '" y="' + (H - 8) + '">' + esc(day(t0)) + '</text>'
+                + '<text class="chart__tick" x="' + f(W - right) + '" y="' + (H - 8) + '" text-anchor="end">' + esc(day(t1)) + '</text>';
+        } else {
+            html += '<text class="chart__tick" x="' + f((left + W - right) / 2) + '" y="' + (H - 8) + '" text-anchor="middle">' + esc(day(t1)) + '</text>';
+        }
+        // la courbe et ses points
+        var xy = pts.map(function (m) { return { x: x(m), y: y(pos(m.value)), label: fmtMeasure(test, m) + ' · ' + when(m.at) }; });
+        if (xy.length > 1) html += '<path class="chart__line" d="' + xy.map(function (p, k) { return (k ? 'L' : 'M') + f(p.x) + ' ' + f(p.y); }).join('') + '"/>';
+        xy.forEach(function (p) { html += '<circle class="chart__pt" cx="' + f(p.x) + '" cy="' + f(p.y) + '" r="4.5"/>'; });
+        // la mesure touchée : un trait, un point plus gros, sa valeur et sa date
+        html += '<g class="chart__focus" hidden><line class="chart__cross" y1="' + top + '" y2="' + (H - bottom) + '"/>'
+            + '<circle class="chart__pt" r="6.5"/><text class="chart__tip" y="14"></text></g>';
+        charts[test.id] = { pts: xy, W: W };
+        return '<svg class="chart" data-chart="' + esc(test.id) + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="'
+            + esc(test.name + ' : ' + pts.length + (pts.length > 1 ? ' dernières mesures' : ' mesure') + ', la dernière ' + fmtMeasure(test, pts[pts.length - 1])) + '">' + html + '</svg>';
+    }
+
+    // Montre la mesure la plus proche du doigt (ou efface, sans point).
+    function focusChart(svg, clientX) {
+        var c = charts[svg.getAttribute('data-chart')], g = $('.chart__focus', svg);
+        if (!c || !g) return;
+        if (clientX == null) { g.setAttribute('hidden', ''); return; }
+        var box = svg.getBoundingClientRect(), px = (clientX - box.left) / box.width * c.W;
+        var best = c.pts.reduce(function (a, p) { return Math.abs(p.x - px) < Math.abs(a.x - px) ? p : a; }, c.pts[0]);
+        var line = $('line', g), dot = $('circle', g), tip = $('text', g);
+        line.setAttribute('x1', best.x); line.setAttribute('x2', best.x);
+        dot.setAttribute('cx', best.x); dot.setAttribute('cy', best.y);
+        tip.textContent = best.label;
+        g.removeAttribute('hidden');
+        // l'étiquette suit le point sans sortir du cadre
+        var w = tip.getComputedTextLength ? tip.getComputedTextLength() : best.label.length * 8;
+        tip.setAttribute('x', Math.max(w / 2 + 2, Math.min(c.W - w / 2 - 2, best.x)));
     }
 
     function renderTrack() {
+        var box = $('[data-track]');
+        var W = Math.max(240, Math.round((box.clientWidth || 360) - 2 * (parseFloat(getComputedStyle(box).getPropertyValue('--pad')) || 16) - 2));
+        charts = {};
+        trackWidth = box.clientWidth;
         var html = TESTS.map(function (t) {
             var list = measuresOf(t.id);
             if (!list.length) return '';
             return '<div class="card track"><div class="track__head"><span class="sym">' + symHtml(t.sym) + '</span>'
                 + '<span>' + esc(t.name) + '</span><span class="track__last">' + esc(fmtMeasure(t, list[0])) + '</span></div>'
-                + sparkHtml(t, list)
+                + chartHtml(t, list, W)
                 + '<details><summary>' + list.length + (list.length > 1 ? ' mesures' : ' mesure') + ' · dernière ' + esc(ago(list[0].at)) + '</summary>'
                 + logHtml(t, list.slice(0, 40)) + '</details></div>';
         }).join('');
@@ -850,7 +912,7 @@
         var tip = $('[data-cam-tip]');
         var problem = !res.whiteOk ? 'Pose le flacon sur une feuille blanche'
             : res.clipped ? 'Trop de lumière : éloigne la lampe'
-            : res.uneven > 70 ? 'Vise seulement le liquide'
+            : res.share < 0.15 ? 'Vise le liquide, sans reflet'
             : null;
 
         $('[data-read-swatch]').style.background = hex;
@@ -956,14 +1018,19 @@
             tip.classList.toggle('is-warn', res.aligned);
             return;
         }
+        // Plusieurs images de suite doivent donner la même valeur ; on garde celle du milieu (un reflet qui
+        // passe sur une image ne compte pas). Si peu de liquide a une couleur franche (reflets), on en demande
+        // deux fois plus avant de prendre la photo, en conseillant de bouger un peu.
+        var glare = res.share < 0.25, need = glare ? 10 : 5;
         card.ts.push(res.t);
-        if (card.ts.length > 6) card.ts.shift();
-        var steady = card.ts.length >= 5 && Math.max.apply(null, card.ts) - Math.min.apply(null, card.ts) < 0.4;
-        var t = card.ts.reduce(function (a, b) { return a + b; }, 0) / card.ts.length;
+        if (card.ts.length > need + 1) card.ts.shift();
+        var steady = card.ts.length >= need && Math.max.apply(null, card.ts) - Math.min.apply(null, card.ts) < 0.4;
+        var sorted = card.ts.slice().sort(function (a, b) { return a - b; });
+        var t = sorted[Math.floor(sorted.length / 2)];
         card.last = cardReading(res, t);
         drawGuide(res, card.last.hit);
-        tip.textContent = 'Parfait, ne bouge plus…';
-        tip.classList.remove('is-warn');
+        tip.textContent = typo(glare ? 'Reflet sur le flacon : penche un peu le téléphone' : 'Parfait, ne bouge plus…');
+        tip.classList.toggle('is-warn', glare);
         box.classList.add('is-stable');
         if (steady) capture(false);
     }
@@ -1424,6 +1491,23 @@
             if (update.pendingApk && Native.canInstallPackages()) installPendingUpdate();
         }
     };
+
+    // Lire une mesure en touchant sa courbe ; redessiner les courbes quand l'écran change de largeur.
+    ['pointerdown', 'pointermove'].forEach(function (type) {
+        $('[data-track]').addEventListener(type, function (e) {
+            var svg = e.target.closest ? e.target.closest('svg.chart') : null;
+            if (svg && (type === 'pointerdown' || e.pointerType === 'mouse' || e.buttons)) focusChart(svg, e.clientX);
+        });
+    });
+    document.addEventListener('pointerdown', function (e) {
+        var inside = e.target.closest ? e.target.closest('svg.chart') : null;
+        $$('svg.chart').forEach(function (svg) { if (svg !== inside) focusChart(svg, null); });
+    });
+    var trackWidth = 0;
+    window.addEventListener('resize', function () {
+        if (view !== 'track' || $('[data-track]').clientWidth === trackWidth) return;
+        renderTrack();
+    });
 
     // ------------------------------------------------------------------ démarrage
 

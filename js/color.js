@@ -16,7 +16,8 @@
     }
 
     // Géométrie de la visée, en fraction du côté de l'image carrée analysée.
-    var SAMPLE_R = 0.06;   // disque lu au centre : le liquide
+    var SAMPLE_R = 0.10;   // disque lu au centre : le liquide (on y cherche la couleur dominante)
+    var SAME = 6;          // écart de couleur (Lab) en dessous duquel deux points sont « la même plage »
     var WHITE_IN = 0.17;   // couronne où l'on cherche le blanc : autour du flacon…
     var WHITE_OUT = 0.44;  // …mais près de lui, pour avoir le même éclairage
     var L_WEIGHT = 0.7;    // la clarté compte un peu moins que la teinte (épaisseur de liquide, ombre)
@@ -70,13 +71,112 @@
         return Math.sqrt(dl * dl + da * da + db * db);
     }
 
+    // La plus grande plage unie d'un nuage de points (lin = RVB linéaire, lab = les mêmes en Lab).
+    // Renvoie { lin, count } ou null.
+    function plage(lin, lab) {
+        var n = lin.length, near2 = SAME * SAME, best = -1, bestCount = 0, count, i, j, p, q, dl, a, b;
+        if (n < 8) return null;
+        for (i = 0; i < n; i++) {
+            p = lab[i]; count = 0;
+            for (j = 0; j < n; j++) {
+                q = lab[j];
+                dl = (p[0] - q[0]) * L_WEIGHT; a = p[1] - q[1]; b = p[2] - q[2];
+                if (dl * dl + a * a + b * b < near2) count++;
+            }
+            if (count > bestCount) { bestCount = count; best = i; }
+        }
+        // On part du point le plus entouré et on glisse vers le cœur de sa plage, en resserrant le rayon :
+        // la frange d'un reflet (un dégradé d'un seul côté) ne tire plus la moyenne vers le blanc.
+        var RADII = [1, 1, 0.75, 0.5, 0.5, 0.5, 0.5, 0.5];
+        var centre = lab[best], m = null, k, pass, sum, mid, rad;
+        for (pass = 0; pass < RADII.length; pass++) {
+            rad = SAME * RADII[pass];
+            sum = [0, 0, 0]; mid = [0, 0, 0]; k = 0;
+            for (j = 0; j < n; j++) {
+                q = lab[j];
+                if (dist(centre, q) >= rad) continue;
+                sum[0] += lin[j][0]; sum[1] += lin[j][1]; sum[2] += lin[j][2];
+                mid[0] += q[0]; mid[1] += q[1]; mid[2] += q[2];
+                k++;
+            }
+            if (k < 5) break;
+            m = [sum[0] / k, sum[1] / k, sum[2] / k];
+            centre = [mid[0] / k, mid[1] / k, mid[2] / k];
+        }
+        if (!m) return null;
+        for (j = 0, k = 0; j < n; j++) if (dist(centre, lab[j]) < SAME) k++;
+        return { lin: m, count: k };
+    }
+
+    // Couleur dominante d'un disque, en RVB linéaire : celle de sa plus grande plage unie.
+    // Le bord du verre ou une ombre forment des plages plus petites : ils ne déplacent pas le résultat.
+    // Un reflet, lui, ajoute de la lumière blanche au liquide : si la plage trouvée est « une plage plus
+    // sombre et colorée + du blanc », c'est la plus sombre qui est le liquide. On lit ainsi la même couleur
+    // où que tombe le reflet. white (facultatif) : le blanc de la scène.
+    // Renvoie { lin, share } (share = part du disque qui a cette couleur), ou null.
+    function dominant(data, w, h, cx, cy, r, white) {
+        var x0 = Math.max(0, Math.ceil(cx - r)), x1 = Math.min(w - 1, Math.floor(cx + r));
+        var y0 = Math.max(0, Math.ceil(cy - r)), y1 = Math.min(h - 1, Math.floor(cy + r));
+        var step = Math.max(1, Math.round(r / 9)), r2 = r * r;
+        var ws = [0, 1, 2].map(function (k) { return white && white[k] > 0.001 ? white[k] : 1; });
+        var norm = function (p) { return [Math.min(1.02, p[0] / ws[0]), Math.min(1.02, p[1] / ws[1]), Math.min(1.02, p[2] / ws[2])]; };
+        var lin, lab, total, strict, x, y, i, dx, dy, p;
+        // Sans le cœur des reflets : le blanc brûlé, et tout ce qui est plus clair que le blanc de la scène
+        // (rien de posé sur la carte ne l'est). S'il ne reste presque rien, c'est le liquide lui-même qui est
+        // très clair sous une lumière forte : on reprend alors tous les points.
+        for (strict = 1; strict >= 0; strict--) {
+            lin = []; lab = []; total = 0;
+            for (y = y0; y <= y1; y += step) {
+                dy = y - cy;
+                for (x = x0; x <= x1; x += step) {
+                    dx = x - cx;
+                    if (dx * dx + dy * dy > r2) continue;
+                    total++;
+                    i = (y * w + x) * 4;
+                    if (strict && data[i] > 245 && data[i + 1] > 245 && data[i + 2] > 245) continue;
+                    p = [LIN[data[i]], LIN[data[i + 1]], LIN[data[i + 2]]];
+                    if (strict && white && p[0] > 1.03 * ws[0] && p[1] > 1.03 * ws[1] && p[2] > 1.03 * ws[2]) continue;
+                    lin.push(p);
+                    // en Lab ramené au blanc de la scène : les écarts y sont les mêmes sous toutes les lumières
+                    p = norm(p);
+                    lab.push(linToLab(p[0], p[1], p[2]));
+                }
+            }
+            if (lin.length >= Math.max(8, total * 0.15)) break;
+        }
+        var found = plage(lin, lab), turn, under, lower, a, b, u, v, k, uu, vv, res;
+        if (!found) return null;
+        for (turn = 0; turn < 2; turn++) {
+            a = norm(found.lin);
+            var la = linToLab(a[0], a[1], a[2]);
+            under = lab.map(function (q) { return q[0] < la[0] - SAME; });
+            lower = plage(lin.filter(function (q, j) { return under[j]; }), lab.filter(function (q, j) { return under[j]; }));
+            if (!lower || lower.count < found.count / 3) break;
+            b = norm(lower.lin);
+            var lb = linToLab(b[0], b[1], b[2]);
+            if (lb[1] * lb[1] + lb[2] * lb[2] < 144) break;                  // une ombre grise, pas un liquide
+            // found = lower + k × (blanc − lower) ?
+            v = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+            u = [1 - b[0], 1 - b[1], 1 - b[2]];
+            uu = u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
+            vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+            if (!uu || !vv) break;
+            k = (v[0] * u[0] + v[1] * u[1] + v[2] * u[2]) / uu;
+            res = Math.sqrt(Math.max(0, vv - k * k * uu) / vv);
+            if (k <= 0 || k > 1.05 || res > 0.35) break;
+            found = lower;
+        }
+        return { lin: found.lin, share: found.count / total };
+    }
+
     // Lit une image carrée RGBA (Uint8ClampedArray, n × n).
-    // Renvoie { sample, white, whiteOk, clipped, uneven } ; sample et white en RGB linéaire.
+    // Renvoie { sample, white, whiteOk, clipped, share } ; sample et white en RGB linéaire,
+    // share = part du disque central qui a la couleur lue (faible : reflets, bord du flacon).
     function analyse(data, n) {
         var cx = (n - 1) / 2, cy = (n - 1) / 2;
         var rs = n * SAMPLE_R, rin = n * WHITE_IN, rout = n * WHITE_OUT;
         var rs2 = rs * rs, rin2 = rin * rin, rout2 = rout * rout;
-        var sample = [], hist = new Uint32Array(256), ring = [];
+        var hist = new Uint32Array(256), ring = [];
         var x, y, i, d2, r, g, b, luma;
         for (y = 0; y < n; y++) {
             for (x = 0; x < n; x++) {
@@ -85,24 +185,9 @@
                 i = (y * n + x) * 4;
                 r = data[i]; g = data[i + 1]; b = data[i + 2];
                 luma = (r * 54 + g * 183 + b * 19) >> 8;
-                if (d2 <= rs2) sample.push(luma, r, g, b);
-                else { hist[luma]++; ring.push(luma, r, g, b); }
+                if (d2 > rs2) { hist[luma]++; ring.push(luma, r, g, b); }
             }
         }
-
-        // Échantillon : on écarte les reflets (15 % les plus clairs) et les bords sombres (15 %).
-        var count = sample.length / 4, order = [];
-        for (i = 0; i < count; i++) order.push(i);
-        order.sort(function (p, q) { return sample[p * 4] - sample[q * 4]; });
-        var lo = Math.floor(count * 0.15), hi = Math.ceil(count * 0.85);
-        var s = [0, 0, 0], k = 0, j;
-        for (j = lo; j < hi; j++) {
-            i = order[j] * 4;
-            s[0] += LIN[sample[i + 1]]; s[1] += LIN[sample[i + 2]]; s[2] += LIN[sample[i + 3]];
-            k++;
-        }
-        s = k ? [s[0] / k, s[1] / k, s[2] / k] : [0, 0, 0];
-        var uneven = count ? sample[order[hi - 1] * 4] - sample[order[lo] * 4] : 0;
 
         // Blanc : la tranche claire de la couronne (du 70e au 95e centile de luminosité),
         // sans les tout derniers points, qui sont des reflets.
@@ -129,7 +214,8 @@
             whiteOk = mx > 0.16 && (mx - mn) / mx < 0.42;
             clipped = clip / wn > 0.5;
         }
-        return { sample: s, white: white, whiteOk: whiteOk, clipped: clipped, uneven: uneven };
+        var dom = dominant(data, n, n, cx, cy, rs, whiteOk ? white : null);
+        return { sample: dom ? dom.lin : [0, 0, 0], white: white, whiteOk: whiteOk, clipped: clipped, share: dom ? dom.share : 0 };
     }
 
     // Couleur de l'échantillon ramenée à un blanc parfait, en Lab.
@@ -206,7 +292,7 @@
     // cartes : les deux rangées sont à 1,6 « pas » l'une de l'autre (pas = distance entre deux cases),
     // une case a un rayon de 0,47 pas. La carte et le flacon sont sous le même éclairage : on compare
     // le liquide aux cases de la même image, sans rien supposer de la lumière ni de l'appareil.
-    var CARD = { fields: 9, rowGap: 1.6, radius: 0.47, probe: 0.24, liquid: 0.2 };
+    var CARD = { fields: 9, rowGap: 1.6, radius: 0.47, probe: 0.24, liquid: 0.36 };
 
     // Dispersion des couleurs d'un disque (écart-type RVB cumulé, 0 = aplat parfait).
     function discSpread(data, w, h, cx, cy, r, step) {
@@ -341,11 +427,14 @@
         if (o.force && vial < 0) vial = mid;
         var out = {
             s: s, top: top, bottom: bottom, aligned: aligned, vial: vial,
-            labs: labs, sample: null, t: null, d: null, clipped: whiteLevel > 0.97
+            labs: labs, sample: null, share: 0, t: null, d: null, clipped: whiteLevel > 0.97
         };
         if ((aligned || o.force) && vial >= 0 && labs.every(Boolean)) {
-            out.sample = toLab(discMean(data, w, h, bottom[vial][0], bottom[vial][1], s * CARD.liquid));
-            if (out.sample) {
+            // Le liquide : la couleur dominante du rond, pas un point précis (reflets, bord du verre).
+            var dom = dominant(data, w, h, bottom[vial][0], bottom[vial][1], s * CARD.liquid, white);
+            if (dom) {
+                out.sample = toLab(dom.lin);
+                out.share = dom.share;
                 var m = match(out.sample, labs);
                 out.t = m.t;
                 out.d = m.d;
@@ -359,7 +448,7 @@
         SAMPLE_R: SAMPLE_R, WHITE_IN: WHITE_IN, WHITE_OUT: WHITE_OUT,
         hexToRgb: hexToRgb, rgbToHex: rgbToHex, hexToLab: hexToLab, rgbToLab: rgbToLab,
         linToLab: linToLab, labToRgb: labToRgb, labToHex: labToHex, dist: dist,
-        analyse: analyse, correct: correct, match: match,
+        analyse: analyse, dominant: dominant, correct: correct, match: match,
         valueAt: valueAt, positionOf: positionOf, roundOnScale: roundOnScale
     };
 });

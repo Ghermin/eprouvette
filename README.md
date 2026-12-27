@@ -13,13 +13,17 @@ On prépare le test comme l'indique la notice, on attend le temps indiqué, puis
 
 1. **Choisir le test** sur l'accueil : l'appareil photo s'ouvre tout de suite.
 2. **Viser la carte** : flacon **ouvert**, posé sur un rond blanc de la carte (celui du milieu de préférence), téléphone à plat au-dessus, droit ou couché. La photo se prend toute seule ; la case qui correspond est entourée.
-3. **Résultat** : la valeur de la case entourée, ce qu'elle veut dire, et la mesure est enregistrée. « Reprendre la photo » ou « Ce n'est pas la bonne couleur » la remplacent.
+3. **Résultat** : la valeur de la case entourée, ce qu'elle veut dire, et la mesure est enregistrée. « Refaire la photo » ou « Corriger » la remplacent.
 
 Si la photo ne part pas, un bouton permet de la prendre à la main (l'appli demande alors de confirmer la case), et on peut toujours choisir la couleur soi-même.
 
 La comparaison se fait dans la même photo, entre le flacon et les cases de la carte : l'éclairage et l'appareil photo comptent donc très peu, il n'y a rien à étalonner, et un seul flacon suffit. Pour une eau très teintée (tourbe, racines), mieux vaut la méthode de la notice avec le flacon témoin.
 
-Conseils : lumière du jour ou lampe blanche, pas de reflet sur les cases, pas d'ombre du téléphone sur la carte (la lampe du téléphone aide dans la pénombre).
+Reflets : l'appli ne lit pas un point du liquide mais la couleur dominante de toute sa surface, sur plusieurs images de suite. Un reflet de lampe sur le liquide ou le bord du verre ne change donc pas la valeur, où qu'il tombe ; s'il couvre presque tout le flacon, l'appli demande de pencher un peu le téléphone.
+
+Conseils : lumière du jour ou lampe blanche, pas de lampe juste au-dessus du flacon, pas de reflet sur les cases, pas d'ombre du téléphone sur la carte (la lampe du téléphone aide dans la pénombre).
+
+Le **Suivi** trace la courbe de chaque test dans le temps, avec la zone conseillée en vert ; toucher la courbe donne la valeur et la date d'une mesure.
 
 ## Tests pris en charge
 

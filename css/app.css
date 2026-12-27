@@ -164,6 +164,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .btn--primary { min-height: 60px; background: var(--pg-grad); color: var(--pg-on-accent); }
 .btn--danger { color: var(--bad); }
 .btn-col, .step__foot { display: grid; gap: var(--gap); margin-top: var(--pad); }
+/* Les boutons d'un écran de test sont toujours en bas de l'écran, au même endroit : visibles dès
+   l'arrivée, sans faire défiler, même quand le contenu est plus long que l'écran. */
+.step__foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: auto calc(-1 * var(--gutter)) 0;
+    padding: var(--pad) var(--gutter) calc(var(--pad) + env(safe-area-inset-bottom));
+    background: linear-gradient(to bottom, transparent, var(--pg-bg) var(--pad));
+}
 .btn-row, .step__links { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--gap); }
 
 .icon-btn {
@@ -210,8 +220,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 /* ------------------------------------------------------------------ écran d'un test */
 
 .is-test .tabs { display: none; }
-.is-test .app { padding-bottom: calc(var(--pad) + env(safe-area-inset-bottom)); }
-.view--test { padding-top: 0; }
+.is-test .app { padding-bottom: 0; }
+.view--test { display: flex; flex-direction: column; min-height: 100dvh; padding-top: 0; }
+.step:has(.step__foot), [data-read-card], [data-read-aim] { flex: 1 0 auto; display: flex; flex-direction: column; }
 
 .bar { display: flex; align-items: center; gap: var(--gap); padding: calc(12px + env(safe-area-inset-top)) 0 12px; }
 .back {
@@ -269,6 +280,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 /* L'image de l'appareil photo : toute la largeur */
 .cam {
     position: relative;
+    flex: none;
+    width: 100%;
     aspect-ratio: 1 / 1;
     max-height: 46dvh;
     margin: var(--pad) auto 0;
@@ -280,6 +293,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .cam__aim { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 /* Lecture sur la carte : cadre plus large, gabarit des 9 cases et des 9 ronds */
 .cam--card { aspect-ratio: 16 / 10; max-height: none; }
+/* flacon seul : un carré aussi grand que possible, la valeur lue et le bouton restant à l'écran */
+.cam:not(.cam--card) { width: min(100%, max(150px, calc(100dvh - var(--aim-rest, 470px)))); max-height: none; }
 .cam__card { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .cam__card circle { stroke: rgba(255, 255, 255, 0.85); stroke-width: 2; stroke-dasharray: 5 6; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.7)); }
 .cam__card .is-row-a { stroke: rgba(255, 255, 255, 0.5); }
@@ -462,10 +477,15 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .track__head .sym { font-size: var(--t-lg); font-weight: 750; letter-spacing: -0.02em; }
 .track__head span:nth-child(2) { font-size: var(--t-sm); color: var(--pg-muted); }
 .track__last { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
-.track svg.spark { display: block; width: 100%; height: 64px; margin-top: var(--gap); overflow: visible; }
-.spark__line { stroke: var(--pg-accent); stroke-width: 2.2; vector-effect: non-scaling-stroke; }
-.spark__zone { stroke: none; fill: var(--ok); opacity: 0.1; }
-.spark__dot { stroke: var(--pg-surface); stroke-width: 2; vector-effect: non-scaling-stroke; }
+/* La courbe : un trait, des points, des graduations discrètes ; la bande verte est la zone conseillée. */
+.chart { display: block; width: 100%; height: auto; margin-top: var(--gap); overflow: visible; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.chart__zone { fill: var(--ok); stroke: none; opacity: 0.12; }
+.chart__grid { stroke: var(--pg-line); stroke-width: 1; }
+.chart__tick, .chart__zone-lbl { font: 500 var(--t-xs)/1 var(--pg-mono); fill: var(--pg-muted); stroke: none; }
+.chart__line { fill: none; stroke: var(--pg-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart__pt { fill: var(--pg-accent); stroke: var(--pg-surface); stroke-width: 2; }
+.chart__cross { stroke: var(--pg-muted); stroke-width: 1; }
+.chart__tip { font: 600 var(--t-sm)/1 var(--pg-font); fill: var(--pg-text); stroke: none; text-anchor: middle; }
 .track details { margin-top: var(--gap); }
 .track summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-size: var(--t-sm); color: var(--pg-muted); list-style: none; }
 .track summary::-webkit-details-marker { display: none; }
@@ -592,7 +612,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 }
 
 @media (orientation: portrait) and (max-height: 640px) {
-    :root { --pad: 12px; }
+    :root { --pad: 12px; --aim-rest: 400px; }
+    .read__msg { display: none; }
     .bar { padding-bottom: 8px; }
     .cam.is-photo { width: 70%; }
     .todo li { padding-block: 10px; }
@@ -620,7 +641,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
     .btn { min-height: 48px; }
     .btn--primary { min-height: 52px; }
 
-    .view--test { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); column-gap: var(--gutter); align-items: start; }
+    .view--test { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); column-gap: var(--gutter); align-items: start; min-height: 0; }
+    .step:has(.step__foot), [data-read-card], [data-read-aim] { display: block; }
     /* le résultat : la photo et la valeur à parts égales */
     .view--test:has(> .cam.is-photo) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .view--test > .bar { grid-column: 1 / -1; }
@@ -637,11 +659,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
     /* pas d'image (choix à la main, gouttes) : toute la largeur */
     .view--test > .cam[hidden] ~ .step { grid-column: 1 / -1; }
     .res { margin-top: 0; }
+    .read { margin-top: var(--gap); }
+    .read__msg { display: none; }
     .res__swatch { width: 40px; height: 40px; }
     .res__num { font-size: 44px; }
     .res__state, .res__text { margin-top: 8px; }
     .res__note { margin-top: 8px; }
-    .step__foot { margin-top: 8px; }
+    .step__foot { margin: 0; padding: 8px 0 calc(8px + env(safe-area-inset-bottom)); }
 
     /* résultat sans photo : la valeur à gauche, le bouton à droite */
     .view--test > .cam[hidden] ~ .step[data-show="result"] { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); column-gap: var(--gutter); align-items: center; }

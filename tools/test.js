@@ -11,8 +11,18 @@ let passed = 0;
 const test = (name, fn) => { fn(); passed++; console.log('ok  ' + name); };
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg || ''} attendu ${b} ± ${eps}, obtenu ${a}`);
 
+// Un reflet large : de la lumière blanche ajoutée, brûlée au centre, qui s'estompe jusqu'au rayon r.
+function veil(px, dx, dy, r) {
+  const d = Math.hypot(dx, dy);
+  if (d >= r) return px;
+  const lin = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  const srgb = (v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+  const k = Math.min(1, 1.5 * (1 - d / r));
+  return px.map((v) => srgb(Math.min(1, lin(v) + k * (1 - lin(v)))));
+}
+
 // Image carrée de synthèse : un fond, une pastille au centre, éclairage et dominante au choix.
-function scene(n, bg, disc, { gain = 1, tint = [1, 1, 1], radius = 0.12, glare = false } = {}) {
+function scene(n, bg, disc, { gain = 1, tint = [1, 1, 1], radius = 0.12, glare = false, flare = null } = {}) {
   const data = new Uint8ClampedArray(n * n * 4);
   const lin = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
   const srgb = (v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
@@ -22,6 +32,7 @@ function scene(n, bg, disc, { gain = 1, tint = [1, 1, 1], radius = 0.12, glare =
     const d = Math.hypot(x - c, y - c);
     let px = lit(d <= n * radius ? disc : bg);
     if (glare && d < 3) px = [255, 255, 255];
+    if (flare && d <= n * radius) px = veil(px, x - c - flare[0] * n * radius, y - c - flare[1] * n * radius, n * radius * 0.75);
     data.set([px[0], px[1], px[2], 255], (y * n + x) * 4);
   }
   return data;
@@ -65,6 +76,30 @@ test('un reflet au centre ne fausse pas la lecture', () => {
   near(m.t, 8, 0.1);
 });
 
+// Où que tombe le reflet sur le liquide (au centre, sur un bord), la valeur lue reste celle sans reflet.
+const FLARES = [[0, 0], [0.45, 0], [-0.45, 0.1], [0, 0.5], [0.3, -0.4], [-0.35, -0.35], [0.7, 0.2]];
+
+test('flacon seul : un reflet large ne change pas la lecture, où qu\'il soit', () => {
+  for (const t of [no3, TESTS.find((x) => x.id === 'ph310')]) {
+    for (const i of [1, 4, t.steps.length - 2]) {
+      const disc = Color.hexToRgb(t.steps[i].c);
+      const clean = read(t, scene(200, [250, 250, 250], disc, { gain: 0.8 })).m.t;
+      for (const flare of FLARES) {
+        const { m } = read(t, scene(200, [250, 250, 250], disc, { gain: 0.8, flare }));
+        near(m.t, clean, 0.12, `${t.id} case ${i}, reflet ${flare} :`);
+      }
+    }
+  }
+});
+
+test('la couleur dominante ignore le bord du verre quand la visée déborde du liquide', () => {
+  const disc = Color.hexToRgb(no3.steps[6].c);
+  const clean = read(no3, scene(200, [250, 250, 250], disc, { gain: 0.8 })).m.t;
+  const small = read(no3, scene(200, [250, 250, 250], disc, { gain: 0.8, radius: 0.08 }));   // flacon plus petit que le disque lu
+  near(small.m.t, clean, 0.08);
+  assert.ok(small.r.share < 0.8 && small.r.share > 0.4, 'part de la couleur lue : ' + small.r.share);
+});
+
 test('entre deux cases : valeur interpolée et arrondie', () => {
   const a = Color.hexToLab(no3.steps[3].c), b = Color.hexToLab(no3.steps[4].c); // 5 et 15 mg/l
   const m = Color.match(a.map((v, k) => (v + b[k]) / 2), pts(no3));
@@ -76,7 +111,7 @@ test('entre deux cases : valeur interpolée et arrondie', () => {
 });
 
 // Carte de synthèse vue du dessus : 9 cases de couleur, 9 ronds vides dessous, un flacon posé sur l'un d'eux.
-function cardScene(t, { vial = 4, liquid, dx = 0, dy = 0, scale = 1, rot = 0, gain = 0.85, tint = [1, 1, 1], W = 640, H = 400 } = {}) {
+function cardScene(t, { vial = 4, liquid, dx = 0, dy = 0, scale = 1, rot = 0, gain = 0.85, tint = [1, 1, 1], flare = null, W = 640, H = 400 } = {}) {
   const data = new Uint8ClampedArray(W * H * 4);
   const lin = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
   const srgb = (v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
@@ -101,6 +136,10 @@ function cardScene(t, { vial = 4, liquid, dx = 0, dy = 0, scale = 1, rot = 0, ga
       }
     }
     px = lit(px);
+    if (flare && vial >= 0) {
+      const cx = ox + (vial - 4) * s;
+      if (Math.hypot(x - cx, y - oy) <= 0.42 * s) px = veil(px, x - cx - flare[0] * 0.42 * s, y - oy - flare[1] * 0.42 * s, 0.42 * s * 0.75);
+    }
     data.set([px[0], px[1], px[2], 255], (py * W + pxl) * 4);
   }
   return data;
@@ -128,6 +167,24 @@ test('carte : mal cadrée, de travers en échelle, sous une lumière chaude et f
     assert.ok(r.aligned, 'non reconnue : ' + JSON.stringify(o));
     assert.strictEqual(r.vial, o.vial ?? 4, 'flacon : ' + JSON.stringify(o));
     near(r.t, 6, 0.15, JSON.stringify(o));
+  }
+});
+
+test('carte : un reflet large sur le flacon ne change pas la lecture, où qu\'il soit', () => {
+  for (const t of [no3, TESTS.find((x) => x.id === 'ph67'), TESTS.find((x) => x.id === 'ph79')]) {
+    for (const i of [1, 6]) {
+      const liquid = Color.hexToRgb(t.steps[i].c);
+      for (const o of [{ dx: 0.12, dy: 0.1 }]) {
+        const clean = Color.readCard(cardScene(t, { liquid, ...o }), 640, 400, guide);
+        for (const flare of FLARES.slice(0, 5)) {
+          const r = Color.readCard(cardScene(t, { liquid, flare, ...o }), 640, 400, guide);
+          assert.ok(r.aligned && r.vial === 4, `${t.id} : carte ou flacon non reconnus`);
+          // même couleur lue ; et même place sur l'échelle, sauf entre deux cases presque identiques de la carte
+          assert.ok(Color.dist(r.sample, clean.sample) < 1.5, `${t.id} case ${i}, reflet ${flare} : couleur lue ${r.sample} au lieu de ${clean.sample}`);
+          assert.ok(Math.abs(r.t - clean.t) < 0.12 || Color.dist(r.labs[Math.round(r.t)], r.labs[Math.round(clean.t)]) < 4, `${t.id} case ${i}, reflet ${flare} : lu ${r.t} au lieu de ${clean.t}`);
+        }
+      }
+    }
   }
 });
 
