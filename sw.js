@@ -1,5 +1,5 @@
 // Cache hors ligne de la PWA. Augmenter CACHE à chaque changement des fichiers ci-dessous.
-var CACHE = 'eprouvette-v2';
+var CACHE = 'eprouvette-v3';
 var ASSETS = [
     './',
     './index.html',

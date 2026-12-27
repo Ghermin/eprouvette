@@ -8,7 +8,6 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
 import android.webkit.JavascriptInterface
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -34,22 +33,6 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun keepAwake(on: Boolean) {
         activity.runOnUiThread { activity.keepAwake(on) }
-    }
-
-    @JavascriptInterface
-    fun startTimer(slot: Int, text: String, seconds: Int): String {
-        if (slot !in 1..TimerReceiver.MAX_SLOT || seconds <= 0 || seconds > 3600) return "error"
-        TimerReceiver.schedule(activity, slot, text.take(120), seconds)
-        if (!NotificationManagerCompat.from(activity).areNotificationsEnabled()) {
-            activity.runOnUiThread { activity.requestNotificationPermission() }
-            return "permission"
-        }
-        return "scheduled"
-    }
-
-    @JavascriptInterface
-    fun cancelTimer(slot: Int) {
-        if (slot in 1..TimerReceiver.MAX_SLOT) TimerReceiver.cancel(activity, slot)
     }
 
     @JavascriptInterface

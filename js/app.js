@@ -3,7 +3,7 @@
 (function () {
     'use strict';
 
-    var APP_VERSION = '1.1.0';
+    var APP_VERSION = '1.2.0';
     var STORE_KEY = 'eprouvette.v1';
     var SITE_URL = 'https://ghermin.github.io/eprouvette/';
     var UPDATE_INFO_URL = SITE_URL + 'dist/version.json';
@@ -27,7 +27,7 @@
     // ------------------------------------------------------------------ état
 
     function emptyState() {
-        return { v: 1, hidden: {}, measures: [], calib: {}, waits: {}, modes: {}, timers: {}, ready: {}, zoom: null };
+        return { v: 1, hidden: {}, measures: [], calib: {}, modes: {}, zoom: null };
     }
 
     function sanitize(raw) {
@@ -60,25 +60,9 @@
                 if (pts.some(Boolean)) s.calib[t.id] = { pts: pts, at: String(c.at || '') };
             });
         }
-        if (raw.waits && typeof raw.waits === 'object') {
-            ids.forEach(function (id) {
-                var w = Number(raw.waits[id]);
-                if (w >= 30 && w <= 3600) s.waits[id] = Math.round(w);
-            });
-        }
         if (raw.modes && typeof raw.modes === 'object') {
             TESTS.forEach(function (t) { if (t.kind === 'color' && raw.modes[t.id] === 'aim') s.modes[t.id] = 'aim'; });
         }
-        // Minuteurs en cours (heure de fin) et tests prêts à lire (heure où le minuteur a sonné), par test.
-        ['timers', 'ready'].forEach(function (key) {
-            if (!raw[key] || typeof raw[key] !== 'object') return;
-            ids.forEach(function (id) {
-                var at = Number(raw[key][id]);
-                if (at > 0) s[key][id] = at;
-            });
-        });
-        // (version 1.0 : un seul minuteur)
-        if (raw.timer && ids.indexOf(raw.timer.test) >= 0 && Number(raw.timer.end) > 0) s.timers[raw.timer.test] = Number(raw.timer.end);
         if (Number(raw.zoom) >= 1) s.zoom = Number(raw.zoom);
         return s;
     }
@@ -161,11 +145,6 @@
 
     function when(iso) {
         return new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    }
-
-    function clock(seconds) {
-        seconds = Math.max(0, Math.ceil(seconds));
-        return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
     }
 
     // Pas de retour à la ligne juste avant « : », « ? » ou « ! ».
@@ -257,7 +236,7 @@
     // ------------------------------------------------------------------ navigation
     var view = 'home';
     var current = null; // test ouvert
-    var step = null;    // étape du test ouvert : prep, wait, read, pick, drops ou result
+    var step = null;    // écran du test ouvert : read, pick, drops ou result
 
     function show(name) {
         view = name;
@@ -311,11 +290,6 @@
         return { value: 3 * kh.value * Math.pow(10, 7 - ph.value), ph: ph.value, kh: kh.value };
     }
 
-    var CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5l3 2M9 2.5h6M12 5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/></svg>';
-    var CAM_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2.5h7L17 8h3v11H4zM12 16.5a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z"/></svg>';
-
-    function leftOf(id) { return Math.max(0, (state.timers[id] - Date.now()) / 1000); }
-
     function renderHome() {
         var shown = TESTS.filter(function (t) { return !state.hidden[t.id]; });
         var bad = [], warn = [], latest = null, measured = 0;
@@ -329,43 +303,21 @@
             if (z.level === 'warn') warn.push({ t: t, m: m });
         });
 
-        // L'état de l'eau, en une phrase.
-        var title, text, chips = bad.concat(warn);
+        // L'état de l'eau, sur une ligne : les valeurs elles-mêmes sont sur les tuiles.
+        var level = null, text;
         if (!measured) {
-            title = 'Choisis ton test';
-            text = 'Je te guide pas à pas.';
+            text = 'Touche ton test, puis prends-le en photo.';
         } else if (bad.length) {
-            title = bad.length === 1 ? 'Une valeur à corriger' : bad.length + ' valeurs à corriger';
-            text = zoneFor(bad[0].t, bad[0].m.value).text;
+            level = 'bad';
+            text = bad.length === 1 ? 'Une valeur à corriger' : bad.length + ' valeurs à corriger';
         } else if (warn.length) {
-            title = warn.length === 1 ? 'Une valeur à surveiller' : warn.length + ' valeurs à surveiller';
-            text = zoneFor(warn[0].t, warn[0].m.value).text;
+            level = 'warn';
+            text = warn.length === 1 ? 'Une valeur à surveiller' : warn.length + ' valeurs à surveiller';
         } else {
-            title = 'Tout va bien';
-            text = 'Dernier test ' + ago(latest) + '.';
+            level = 'ok';
+            text = 'Tout va bien · dernier test ' + ago(latest);
         }
-        $('[data-hero]').innerHTML = '<p class="hero__title">' + esc(title) + '</p>'
-            + '<p class="hero__text">' + esc(typo(text)) + '</p>'
-            + (chips.length ? '<ul class="hero__chips" role="list">' + chips.map(function (c) {
-                return '<li>' + symHtml(c.t.sym) + ' ' + esc(fmtMeasure(c.t, c.m)) + '</li>';
-            }).join('') + '</ul>' : '');
-
-        // Ce qui se passe maintenant : tests prêts à lire, puis minuteurs en cours.
-        var now = '';
-        TESTS.forEach(function (t) {
-            if (state.ready[t.id]) {
-                now += '<button type="button" class="now now--ready" data-test="' + t.id + '">' + CAM_SVG
-                    + '<span><b>' + symHtml(t.sym) + ' est prêt</b>Touche ici pour le lire</span></button>';
-            }
-        });
-        TESTS.forEach(function (t) {
-            if (state.timers[t.id]) {
-                now += '<button type="button" class="now" data-test="' + t.id + '">' + CLOCK_SVG
-                    + '<span><b>' + symHtml(t.sym) + '</b>La couleur se fait</span>'
-                    + '<b class="now__clock" data-clock="' + t.id + '">' + clock(leftOf(t.id)) + '</b></button>';
-            }
-        });
-        $('[data-now]').innerHTML = now;
+        $('[data-status]').innerHTML = (level ? '<span class="dot lvl-' + level + '"></span>' : '') + esc(text);
 
         var html = shown.map(function (t) {
             var m = lastOf(t.id);
@@ -376,7 +328,7 @@
                 + '<span class="tile__name">' + esc(t.name) + '</span>'
                 + (m
                     ? '<span class="tile__val">' + esc(fmtMeasure(t, m)) + '<small>' + esc(ago(m.at)) + '</small></span>'
-                        + '<span class="tile__dot lvl-' + z.level + '" title="' + esc(LEVEL_NAME[z.level]) + '"></span>'
+                        + '<span class="dot tile__dot lvl-' + z.level + '" title="' + esc(LEVEL_NAME[z.level]) + '"></span>'
                     : '')
                 + '</button></li>';
         }).join('');
@@ -388,7 +340,7 @@
             html += '<li class="tile tile--derived"><span class="tile__sym">' + symHtml('CO2') + '</span>'
                 + '<span class="tile__name">calculé avec ton pH et ton KH</span>'
                 + '<span class="tile__val">≈ ' + esc(fmt(co2.value, co2.value < 10 ? 1 : 0)) + ' mg/l<small>' + esc(txt) + '</small></span>'
-                + '<span class="tile__dot lvl-' + lvl + '"></span></li>';
+                + '<span class="dot tile__dot lvl-' + lvl + '"></span></li>';
         }
         $('[data-tiles]').innerHTML = html;
         $('[data-tiles-hint]').hidden = shown.length > 0;
@@ -399,7 +351,7 @@
     function logHtml(test, list) {
         return '<ul class="log" role="list">' + list.map(function (m) {
             var z = zoneFor(test, m.value);
-            return '<li><span class="log__dot lvl-' + z.level + '"></span>'
+            return '<li><span class="dot lvl-' + z.level + '"></span>'
                 + '<span class="log__val">' + esc(fmtMeasure(test, m)) + '</span>'
                 + '<span class="log__when">' + esc(when(m.at)) + '</span>'
                 + '<button type="button" class="log__del" data-del="' + esc(m.id) + '" aria-label="Supprimer cette mesure">'
@@ -500,23 +452,19 @@
         $('[data-test-name]').textContent = test.name;
         $('[data-test-sub]').innerHTML = subLabel(test);
         show('test');
-        // On reprend là où le test en est : minuteur en cours, prêt à lire, ou tout début.
-        setStep(test.kind !== 'color' ? 'drops' : state.timers[id] ? 'wait' : state.ready[id] ? readStep(test) : 'prep');
+        // Le test est déjà prêt quand on ouvre l'appli : on arrive tout de suite sur la lecture.
+        setStep(test.kind !== 'color' ? 'drops' : readStep(test));
         if (!native && !fromHistory) {
             try { history.pushState({ test: id }, ''); } catch (e) { /* navigation sans historique */ }
         }
     }
 
-    // Affiche une étape du test : un écran, une consigne, un bouton.
+    // Affiche un écran du test : une consigne, un bouton.
     function setStep(name) {
         var test = current;
         if (!test) return;
         step = name;
         $$('[data-show]').forEach(function (el) { el.hidden = el.getAttribute('data-show').split(' ').indexOf(name) < 0; });
-        var at = { prep: 0, wait: 1, read: 2, pick: 2 }[name];
-        var bar = $('[data-steps]');
-        bar.hidden = test.kind !== 'color' || at == null;
-        $$('li', bar).forEach(function (li, i) { li.className = i < at ? 'is-done' : i === at ? 'is-now' : ''; });
         $('[data-action="test-menu"]').hidden = !(name === 'read' && modeOf(test) === 'aim');
         if (name !== 'read') {
             stopCamera();
@@ -526,9 +474,7 @@
         }
         if (name !== 'result') clearPhoto();
         $('[data-cam]').hidden = !(name === 'read' || (name === 'result' && result && result.photo));
-        if (name === 'prep') renderPrep();
-        else if (name === 'wait') setupWait();
-        else if (name === 'pick') renderPick();
+        if (name === 'pick') renderPick();
         else if (name === 'drops') renderDrops();
         else if (name === 'result') renderResult();
         else if (name === 'read') {
@@ -540,51 +486,7 @@
         window.scrollTo(0, 0);
     }
 
-    // ---- 1. préparer
-
-    function renderPrep() {
-        var test = current, min = Math.max(1, Math.round(waitOf(test) / 60));
-        $('[data-prep-list]').innerHTML = test.prep.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('');
-        $('[data-action="prep-done"]').textContent = 'C\'est fait, lancer les ' + min + ' min';
-    }
-
-    // ---- 2. attendre
-
-    var RING = 2 * Math.PI * 52;
-
-    // La carte en petit, le flacon sur le rond du milieu : ce qu'il faudra faire ensuite.
-    function miniCard(test) {
-        var n = test.steps.length, mid = Math.floor((n - 1) / 2), gap = 172 / (n - 1), html = '';
-        for (var i = 0; i < n; i++) {
-            var x = (14 + i * gap).toFixed(1);
-            html += '<circle class="mini__ink" cx="' + x + '" cy="16" r="8.5" fill="' + stepHex(test, i) + '"/>'
-                + '<circle class="mini__hole" cx="' + x + '" cy="48" r="8.5"/>';
-        }
-        var vx = (14 + mid * gap).toFixed(1);
-        return '<svg class="mini" viewBox="0 0 200 64" aria-hidden="true"><rect class="mini__paper" x="1" y="1" width="198" height="62" rx="8"/>'
-            + html + '<circle class="mini__vial" cx="' + vx + '" cy="48" r="12"/>'
-            + '<circle cx="' + vx + '" cy="48" r="7.5" fill="' + stepHex(test, Math.min(n - 1, mid + 1)) + '" stroke="none"/></svg>';
-    }
-
-    function setupWait() {
-        var test = current, mode = modeOf(test);
-        $('[data-wait-text]').textContent = native ? 'Pose le téléphone : il sonne quand c\'est prêt.' : 'Garde cette page ouverte : elle sonne quand c\'est prêt.';
-        $('[data-wait-next]').innerHTML = mode === 'card'
-            ? miniCard(test) + '<p>Ensuite : flacon <b>ouvert</b>, posé sur un rond blanc de la carte.</p>'
-            : mode === 'aim' ? '<p>Ensuite : flacon <b>ouvert</b>, posé sur une feuille blanche.</p>'
-            : '<p>Ensuite : tu compareras le flacon à la carte de couleurs.</p>';
-        renderWait();
-    }
-
-    function renderWait() {
-        var test = current;
-        if (!test || !state.timers[test.id]) return;
-        var left = leftOf(test.id), total = Math.max(left, waitOf(test));
-        $('[data-ring-time]').textContent = clock(left);
-        $('[data-ring-fg]').style.strokeDashoffset = (RING * left / total).toFixed(1);
-    }
-
-    // ---- 3. lire
+    // ---- lire
 
     // Prépare l'écran de lecture : sur la carte (photo automatique) ou flacon seul (lecture en direct).
     function setupReadMode() {
@@ -617,7 +519,9 @@
     // L'échelle d'un test : les cases de la carte, et un curseur.
     function scaleHtml(test) {
         var n = test.steps.length;
-        var skip = n > 9 ? 2 : 1;
+        // Graduations trop longues pour tenir côte à côte : une sur deux (le chiffre exact est écrit en grand).
+        var longest = Math.max.apply(null, test.steps.map(function (st, i) { return stepLabel(test, i).length; }));
+        var skip = n > 9 || n * longest > 36 ? 2 : 1;
         return '<span class="scale__pin" data-pin></span>'
             + '<div class="scale__cells">' + test.steps.map(function (s, i) {
                 return '<span style="background:' + stepHex(test, i) + '"></span>';
@@ -653,7 +557,7 @@
         $('[data-action="calib-capture"]').disabled = true;
     }
 
-    // ---- 3 bis. choisir la couleur à la main
+    // ---- choisir la couleur à la main
 
     function renderPick() {
         var test = current;
@@ -677,7 +581,6 @@
     function commitResult() {
         if (!result || result.saved || !current) return;
         result.saved = addMeasure(current, result.value, { lt: result.lt, gt: result.gt, hex: result.hex, src: result.src });
-        delete state.ready[current.id];
         save();
     }
 
@@ -705,8 +608,8 @@
         st.className = 'res__state is-' + z.level;
         $('[data-res-text]').textContent = typo(z.text);
         var sc = $('[data-res-scale]');
-        sc.hidden = test.kind !== 'color';
-        if (test.kind === 'color') {
+        sc.hidden = test.kind !== 'color' || !!r.photo;
+        if (!sc.hidden) {
             sc.innerHTML = scaleHtml(test);
             setPin(sc, Color.positionOf(test.steps, r.value));
         }
@@ -718,10 +621,10 @@
         $('[data-action="result-done"]').textContent = r.saved ? 'Terminé' : 'Oui, enregistrer';
         var redo = $('[data-action="result-redo"]');
         redo.hidden = r.src === 'manual';
-        redo.textContent = r.src === 'drops' ? 'Recompter' : r.photo ? 'Reprendre la photo' : 'Recommencer la lecture';
+        redo.textContent = r.src === 'drops' ? 'Recompter' : r.photo ? 'Refaire la photo' : 'Recommencer';
         var fix = $('[data-action="result-fix"]');
         fix.hidden = test.kind !== 'color';
-        fix.textContent = r.src === 'manual' ? 'Changer de couleur' : r.saved ? 'Ce n\'est pas la bonne couleur' : 'Non, choisir la couleur';
+        fix.textContent = r.src === 'manual' ? 'Changer de couleur' : r.saved ? 'Corriger' : 'Non, je choisis';
     }
 
     // ------------------------------------------------------------------ appareil photo
@@ -945,7 +848,7 @@
 
         if (calib.on) {
             var okCalib = !problem && steady;
-            tip.textContent = problem || (steady ? 'Stable : capture la case' : 'Ne bouge plus…');
+            tip.textContent = typo(problem || (steady ? 'Stable : capture la case' : 'Ne bouge plus…'));
             tip.classList.toggle('is-warn', !!problem);
             $('[data-cam]').classList.toggle('is-stable', okCalib);
             $('[data-action="calib-capture"]').disabled = !okCalib;
@@ -962,7 +865,7 @@
         var v = valueFromT(test, m.t);
         var value = v.value, lt = v.lt, gt = v.gt;
 
-        tip.textContent = problem || (steady ? 'Lecture stable' : 'Ne bouge plus…');
+        tip.textContent = typo(problem || (steady ? 'Lecture stable' : 'Ne bouge plus…'));
         tip.classList.toggle('is-warn', !!problem);
         $('[data-cam]').classList.toggle('is-stable', ok);
 
@@ -1040,7 +943,7 @@
             card.last = null;
             drawGuide(res.aligned ? res : null);
             box.classList.remove('is-stable');
-            tip.textContent = problem;
+            tip.textContent = typo(problem);
             tip.classList.toggle('is-warn', res.aligned);
             return;
         }
@@ -1166,7 +1069,7 @@
     // ------------------------------------------------------------------ gouttes
     function renderDrops() {
         var test = current;
-        $('[data-drops-list]').innerHTML = '<li>' + esc(test.prep[0]) + '</li>'
+        $('[data-drops-list]').innerHTML = '<li>Mets 5 ml d\'eau de l\'aquarium dans le flacon.</li>'
             + '<li>Ajoute le réactif <b>goutte à goutte</b>, en remuant. Touche le rond à chaque goutte.</li>'
             + '<li>Arrête quand l\'eau passe ' + esc(test.change) + '.</li>';
         $('[data-drops-count]').textContent = drops;
@@ -1174,99 +1077,6 @@
         $('[data-action="save-drops"]').disabled = !drops;
         $('[data-action="drop-undo"]').hidden = !drops;
     }
-
-    // ------------------------------------------------------------------ minuteur
-    // Un minuteur par test : on peut lancer les nitrates, puis faire les nitrites pendant qu'ils attendent.
-
-    var audio = null;
-    function beep() {
-        try {
-            if (!audio) return;
-            [0, 0.28, 0.56].forEach(function (at) {
-                var o = audio.createOscillator(), g = audio.createGain();
-                o.frequency.value = 880;
-                g.gain.setValueAtTime(0.0001, audio.currentTime + at);
-                g.gain.exponentialRampToValueAtTime(0.25, audio.currentTime + at + 0.02);
-                g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + at + 0.2);
-                o.connect(g); g.connect(audio.destination);
-                o.start(audio.currentTime + at); o.stop(audio.currentTime + at + 0.22);
-            });
-        } catch (e) { /* pas de son */ }
-    }
-
-    var READY_FOR = 30 * 60000; // un test reste « prêt à lire » une demi-heure après la sonnerie
-
-    function waitOf(test) { return state.waits[test.id] || test.wait || 300; }
-
-    // Le numéro du minuteur d'un test côté Android (alarme et notification).
-    function slotOf(test) { return TESTS.indexOf(test) + 1; }
-
-    function startTimer(test, seconds) {
-        state.timers[test.id] = Date.now() + seconds * 1000;
-        delete state.ready[test.id];
-        save();
-        if (native) {
-            var res = Native.startTimer(slotOf(test), test.name + ' : c\'est prêt, tu peux lire le test', seconds);
-            if (res === 'permission') toast('Autorise les notifications pour être prévenu.');
-        } else {
-            try {
-                var AC = window.AudioContext || window.webkitAudioContext;
-                if (AC && !audio) audio = new AC();
-                if (audio && audio.state === 'suspended') audio.resume();
-            } catch (e) { audio = null; }
-        }
-    }
-
-    function cancelTimer(test) {
-        delete state.timers[test.id];
-        save();
-        Native.cancelTimer(slotOf(test));
-    }
-
-    // Les chiffres qui défilent : sur l'accueil et sur l'écran d'attente.
-    function renderClocks() {
-        if (view === 'home') {
-            $$('[data-clock]').forEach(function (el) {
-                var id = el.getAttribute('data-clock');
-                if (state.timers[id]) el.textContent = clock(leftOf(id));
-            });
-        }
-        if (view === 'test' && step === 'wait') renderWait();
-    }
-
-    function tick() {
-        var now = Date.now(), changed = false;
-        Object.keys(state.timers).forEach(function (id) {
-            var end = state.timers[id];
-            if (now < end) return;
-            var test = testById(id), late = now - end;
-            delete state.timers[id];
-            changed = true;
-            if (!test || late > READY_FOR) return;
-            state.ready[id] = end;
-            if (late < 60000) {
-                if (!native) { beep(); vibrate([250, 120, 250, 120, 250]); }
-                else vibrate(60);
-            }
-            if (view === 'test' && current === test) {
-                if (step === 'wait') setStep(readStep(test));
-            } else if (late < 60000) {
-                toast(test.name + ' est prêt', {
-                    label: 'Lire',
-                    onClick: function () { if (view === 'test') leaveTest(); openTest(id); }
-                });
-            }
-        });
-        Object.keys(state.ready).forEach(function (id) {
-            if (now - state.ready[id] > READY_FOR) { delete state.ready[id]; changed = true; }
-        });
-        if (changed) {
-            save();
-            if (view === 'home') renderHome();
-        }
-        renderClocks();
-    }
-    setInterval(tick, 500);
 
     // ------------------------------------------------------------------ feuilles du test
     // Options de la lecture « flacon seul » : étalonner sur la carte, ou revenir au mode simple.
@@ -1330,8 +1140,6 @@
                 + '<button type="button" class="btn" data-action="sheet-close">Annuler</button></div>');
             $('[data-action="import-ok"]').addEventListener('click', function (e) {
                 e.stopPropagation();
-                next.timers = {};
-                next.ready = {};
                 state = next;
                 save();
                 closeSheet();
@@ -1465,16 +1273,6 @@
         'test-menu': menuSheet,
         'sheet-close': closeSheet,
 
-        // préparer, attendre
-        'prep-done': function () {
-            startTimer(current, waitOf(current));
-            setStep('wait');
-        },
-        'skip-wait': function () {
-            if (state.timers[current.id]) cancelTimer(current);
-            setStep(readStep(current));
-        },
-
         // lire
         'cam-retry': function () { stopCamera(); startCamera(); },
         torch: function (btn) {
@@ -1553,7 +1351,6 @@
                 + '<button type="button" class="btn" data-action="sheet-close">Annuler</button></div>');
         },
         'wipe-ok': function () {
-            TESTS.forEach(function (t) { Native.cancelTimer(slotOf(t)); });
             state = emptyState();
             save();
             closeSheet();
@@ -1604,7 +1401,6 @@
             startCamera();
             requestWake();
         }
-        tick();
     });
 
     window.addEventListener('popstate', function () {
@@ -1616,7 +1412,6 @@
     window.EprouvetteApp = {
         back: back,
         onResume: function () {
-            tick();
             if (update.pendingApk && Native.canInstallPackages()) installPendingUpdate();
         }
     };
@@ -1624,7 +1419,6 @@
     // ------------------------------------------------------------------ démarrage
 
     show('home');
-    tick();
     if (native) {
         checkUpdate(true);
     } else if ('serviceWorker' in navigator && location.protocol === 'https:') {

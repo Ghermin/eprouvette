@@ -9,12 +9,11 @@ Projet indépendant, sans lien avec JBL. Les valeurs et les repères sont indica
 
 ## Lire un test
 
-L'appli guide pas à pas : un écran, une consigne, un bouton.
+On prépare le test comme l'indique la notice, on attend le temps indiqué, puis on ouvre l'appli : elle ne s'occupe que de la lecture. Un écran, une consigne, un bouton.
 
-1. **Préparer** : les gestes du test, un par ligne (eau, réactifs). « C'est fait » lance le minuteur.
-2. **Attendre** : le temps qui reste s'affiche en grand, le téléphone sonne quand c'est prêt. On peut lancer un autre test pendant ce temps : chaque test a son minuteur, et l'accueil montre ce qui attend et ce qui est prêt.
-3. **Lire** : flacon **ouvert**, posé sur un rond blanc de la carte (celui du milieu de préférence), téléphone à plat au-dessus. La photo se prend toute seule ; la case qui correspond est entourée.
-4. **Résultat** : la valeur de la case entourée, ce qu'elle veut dire, et la mesure est enregistrée. « Reprendre la photo » ou « Ce n'est pas la bonne couleur » la remplacent.
+1. **Choisir le test** sur l'accueil : l'appareil photo s'ouvre tout de suite.
+2. **Viser la carte** : flacon **ouvert**, posé sur un rond blanc de la carte (celui du milieu de préférence), téléphone à plat au-dessus, droit ou couché. La photo se prend toute seule ; la case qui correspond est entourée.
+3. **Résultat** : la valeur de la case entourée, ce qu'elle veut dire, et la mesure est enregistrée. « Reprendre la photo » ou « Ce n'est pas la bonne couleur » la remplacent.
 
 Si la photo ne part pas, un bouton permet de la prendre à la main (l'appli demande alors de confirmer la case), et on peut toujours choisir la couleur soi-même.
 
@@ -34,7 +33,7 @@ Avec un pH et un KH enregistrés, l'appli estime aussi le CO₂ dissous.
 
 ## Application Android
 
-Même interface, embarquée dans une petite application (WebView), avec en plus : minuteurs qui sonnent même téléphone verrouillé, écran qui reste allumé pendant la lecture, export de la sauvegarde dans Téléchargements, mise à jour intégrée.
+Même interface, embarquée dans une petite application (WebView), avec en plus : écran qui reste allumé pendant la lecture, export de la sauvegarde dans Téléchargements, mise à jour intégrée.
 
 Mise à jour : l'application vérifie `dist/version.json` à chaque ouverture. Si une version plus récente existe, elle propose « Mettre à jour » (aussi dans Réglages → Application) : l'APK est téléchargé, vérifié (même application, même clé de signature), puis Android affiche sa fenêtre de confirmation. Les données sont conservées.
 
@@ -71,12 +70,12 @@ python -m http.server 5184  # puis http://localhost:5184
 `?demo=<couleur hex>` remplace la caméra par une image de synthèse (carte et flacon), `&vial=0..8` choisit le rond où est posé le flacon.
 
 ```
-index.html           Interface (Tests, Suivi, Réglages, test pas à pas)
+index.html           Interface (Tests, Suivi, Réglages dans la barre du bas ; lecture d'un test)
 css/app.css          Styles, thèmes clair et sombre
 css/playground.css   Kit commun du playground (copie)
 js/color.js          Mesure : Lab, lecture de la carte, lecture sans carte
 js/tests.js          Les tests : échelles, temps d'attente, repères
-js/app.js            Interface : étapes d'un test, caméra, minuteurs, suivi, réglages, mise à jour
+js/app.js            Interface : lecture d'un test, caméra, suivi, réglages, mise à jour
 js/native.js         Pont vers l'application Android
 sw.js                Service worker (hors ligne)
 android/             Application Android (WebView + pont natif), projet Gradle

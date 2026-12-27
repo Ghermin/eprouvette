@@ -167,7 +167,7 @@ test('données : échelles croissantes, repères couvrant toutes les valeurs', (
       if (i) assert.ok(z.upTo > t.zones[i - 1].upTo, t.id + ' : repères non croissants');
     });
     if (t.kind === 'color') {
-      assert.ok(t.steps.length >= 2 && t.wait >= 30 && Array.isArray(t.prep) && t.prep.length, t.id);
+      assert.ok(t.steps.length >= 2, t.id);
       if (t.card) assert.strictEqual(t.steps.length, Color.CARD.fields, t.id + ' : une carte à comparateur a 9 cases');
       t.steps.forEach((s, i) => {
         assert.ok(/^#[0-9a-f]{6}$/.test(s.c), t.id + ' : couleur ' + s.c);
