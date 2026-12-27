@@ -23,4 +23,5 @@ Le bandeau est caché dans l'appli Android et la PWA installée ; si les fichier
 - `js/color.js` (mesure) et `js/tests.js` (échelles JBL) n'ont pas de DOM et se testent avec `node tools/test.js` : le lancer après chaque changement de la lecture.
 - Lecture « sur la carte » : la couleur du flacon est comparée aux cases de la même photo, jamais à des couleurs enregistrées. Les couleurs de `js/tests.js` ne servent qu'à l'affichage, au choix à la main et à la lecture flacon seul (pH 3,0–10, O₂).
 - Nouvelle version : `versionCode` / `versionName` dans `android/app/build.gradle.kts`, `APP_VERSION` dans `js/app.js`, `CACHE` dans `sw.js`, puis `tools/publish-apk.ps1 -Notes "…"`, commit et push.
+- L'écran affiché est dans l'adresse sur le web (`?vue=suivi`, `?vue=reglages`, `?test=no3` ; `setUrl` dans `js/app.js`), pas dans l'appli Android : un lien copié rouvre le même écran. Jamais de mesure dans une adresse. Pas de `rel="canonical"` ni d'`og:url` sur cette page : ils renverraient l'aperçu d'un tel lien vers l'accueil.
 - JBL est une marque de son propriétaire : garder la mention « projet indépendant » et ne reprendre ni logo ni visuel de la marque.

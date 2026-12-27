@@ -238,8 +238,17 @@
     var current = null; // test ouvert
     var step = null;    // écran du test ouvert : read, pick, drops ou result
 
+    // L'écran est dans l'adresse (?vue=suivi, ?vue=reglages, ?test=no3) : la recharger ou la copier ramène au même
+    // écran. Jamais de mesure dans l'adresse. Rien de tout ça dans l'appli Android, qui n'a pas d'adresse.
+    var VIEW_URL = { track: 'suivi', settings: 'reglages' };
+    function setUrl(query) {
+        if (native) return;
+        try { history.replaceState(history.state, '', location.pathname + query); } catch (e) { /* page ouverte en fichier */ }
+    }
+
     function show(name) {
         view = name;
+        if (name !== 'test') setUrl(VIEW_URL[name] ? '?vue=' + VIEW_URL[name] : '');
         $$('[data-view]').forEach(function (s) { s.hidden = s.getAttribute('data-view') !== name; });
         $$('[data-nav]').forEach(function (b) {
             if (b.getAttribute('data-nav') === name) b.setAttribute('aria-current', 'page');
@@ -455,7 +464,7 @@
         // Le test est déjà prêt quand on ouvre l'appli : on arrive tout de suite sur la lecture.
         setStep(test.kind !== 'color' ? 'drops' : readStep(test));
         if (!native && !fromHistory) {
-            try { history.pushState({ test: id }, ''); } catch (e) { /* navigation sans historique */ }
+            try { history.pushState({ test: id }, '', location.pathname + '?test=' + id); } catch (e) { /* navigation sans historique */ }
         }
     }
 
@@ -1418,7 +1427,13 @@
 
     // ------------------------------------------------------------------ démarrage
 
+    var link = native ? null : new URLSearchParams(location.search);
     show('home');
+    if (link) {
+        var linkView = Object.keys(VIEW_URL).filter(function (k) { return VIEW_URL[k] === link.get('vue'); })[0];
+        if (linkView) show(linkView);
+        else if (link.get('test')) openTest(link.get('test')); // (le retour du navigateur ramène à l'accueil)
+    }
     if (native) {
         checkUpdate(true);
     } else if ('serviceWorker' in navigator && location.protocol === 'https:') {
