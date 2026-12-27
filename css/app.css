@@ -295,8 +295,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .cam--card { aspect-ratio: 16 / 10; max-height: none; }
 /* flacon seul : un carré aussi grand que possible, la valeur lue et le bouton restant à l'écran */
 .cam:not(.cam--card) { width: min(100%, max(150px, calc(100dvh - var(--aim-rest, 470px)))); max-height: none; }
-.cam__card { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.cam__card circle { stroke: rgba(255, 255, 255, 0.85); stroke-width: 2; stroke-dasharray: 5 6; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.7)); }
+.cam__card { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.7)); }
+.cam__card circle { stroke: rgba(255, 255, 255, 0.85); stroke-width: 2; stroke-dasharray: 5 6; }
 .cam__card .is-row-a { stroke: rgba(255, 255, 255, 0.5); }
 .cam__card .is-vial { stroke: #fff; stroke-width: 3; stroke-dasharray: none; }
 .cam__card.is-locked circle { stroke-dasharray: none; stroke-width: 1.5; stroke: rgba(255, 255, 255, 0.65); }
@@ -321,9 +321,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
     max-width: calc(100% - 20px);
     padding: 8px 12px;
     border-radius: var(--r-md);
-    background: rgba(8, 12, 11, 0.66);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
+    background: rgba(8, 12, 11, 0.78);
     color: #fff;
     font-size: var(--t-sm);
     font-weight: 600;
@@ -339,9 +337,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
     height: 44px;
     border: 0;
     border-radius: 50%;
-    background: rgba(8, 12, 11, 0.6);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
+    background: rgba(8, 12, 11, 0.74);
     color: #fff;
     cursor: pointer;
 }
@@ -473,6 +469,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .log__del svg { width: 20px; height: 20px; }
 .empty { margin-top: var(--pad); padding: var(--pad); border-style: dashed; color: var(--pg-muted); text-align: center; }
 
+.track { content-visibility: auto; contain-intrinsic-size: auto 300px; }
 .track__head { display: flex; align-items: baseline; gap: var(--gap); }
 .track__head .sym { font-size: var(--t-lg); font-weight: 750; letter-spacing: -0.02em; }
 .track__head span:nth-child(2) { font-size: var(--t-sm); color: var(--pg-muted); }
@@ -522,9 +519,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
     padding: 6px;
     border: 1px solid var(--pg-line);
     border-radius: var(--r-lg);
-    background: color-mix(in srgb, var(--pg-surface) 88%, transparent);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
+    background: var(--pg-surface);
     box-shadow: var(--shadow);
 }
 .tabs button {

@@ -3,7 +3,7 @@
 (function () {
     'use strict';
 
-    var APP_VERSION = '1.3.0';
+    var APP_VERSION = '1.3.1';
     var STORE_KEY = 'eprouvette.v1';
     var SITE_URL = 'https://ghermin.github.io/eprouvette/';
     var UPDATE_INFO_URL = SITE_URL + 'dist/version.json';
@@ -15,7 +15,9 @@
     var native = Native.available;
 
     var FRAME = 200;          // côté de l'image analysée, en pixels
-    var FRAME_EVERY = 110;    // ms entre deux analyses
+    var FRAME_EVERY = 110;    // ms entre deux analyses quand il y a quelque chose à lire…
+    var FRAME_IDLE = 180;     // …et tant que la carte n'est pas dans le cadre (moins de calcul)
+    var CAM_REST = 120000;    // sans un geste pendant 2 min, l'appareil photo se met en pause
     var MAX_D_CALIB = 20;     // écart toléré à l'échelle quand le test est étalonné…
     var MAX_D_CARD = 34;      // …et sur la carte : le liquide n'a jamais tout à fait la couleur de l'encre
     var MAX_D_DEFAULT = 42;   // …et tant qu'il ne l'est pas (couleurs de départ approchées)
@@ -149,6 +151,8 @@
 
     // Pas de retour à la ligne juste avant « : », « ? » ou « ! ».
     function typo(s) { return String(s).replace(/ ([:;?!])/g, '\u00a0$1'); }
+
+    function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 
     function vibrate(pattern) {
         try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* pas de vibreur */ }
@@ -565,6 +569,8 @@
         card.frozen = null;
         card.last = null;
         card.ts = [];
+        card.fit = null;
+        card.guide = '';
         card.since = Date.now();
         reading = null;
         $('[data-read-title]').textContent = onCard ? 'Vise la carte' : 'Vise le flacon';
@@ -618,6 +624,7 @@
         tip.classList.remove('is-warn');
         if (onCard) return;
         $('[data-read-num]').textContent = '–';
+        cam.hex = null;
         $('[data-read-swatch]').style.background = '';
         $('[data-read-msg]').textContent = '';
         var st = $('[data-read-state]');
@@ -701,7 +708,7 @@
     // ------------------------------------------------------------------ appareil photo
 
     var cam = {
-        stream: null, track: null, caps: {}, raf: 0, last: 0, starting: false,
+        stream: null, track: null, caps: {}, timer: 0, pace: FRAME_EVERY, rest: 0, starting: false,
         torch: false, zooms: [], zoom: 1, ev: 0, clipSince: 0, demoTimer: 0,
         canvas: document.createElement('canvas'), ctx: null,
         lab: null, labs: []
@@ -712,7 +719,7 @@
     // Lecture sur la carte : image 16:10, gabarit centré sur le rond du milieu de la rangée A.
     var CW = 640, CH = 400;
     var GUIDE = { cx: CW / 2, cy: CH / 2, s: CW / 10.6 };
-    var card = { canvas: document.createElement('canvas'), ctx: null, frozen: null, last: null, ts: [], since: 0 };
+    var card = { canvas: document.createElement('canvas'), ctx: null, frozen: null, last: null, ts: [], since: 0, fit: null, guide: '' };
     card.canvas.width = CW;
     card.canvas.height = CH;
     card.ctx = card.canvas.getContext('2d', { willReadFrequently: true });
@@ -773,9 +780,23 @@
         return c.captureStream(10);
     }
 
-    function camError(text) {
+    function camError(text, button) {
         $('[data-cam-off-text]').textContent = text;
+        $('[data-action="cam-retry"]').textContent = button || 'Réessayer';
         $('[data-cam-off]').hidden = false;
+    }
+
+    // Écran laissé sur la visée sans y toucher : on coupe l'appareil photo et on laisse l'écran s'éteindre.
+    function restCamera() {
+        if (!cam.stream) return;
+        stopCamera();
+        Native.keepAwake(false);
+        releaseWake();
+        camError('En pause pour économiser la batterie.', 'Reprendre');
+    }
+    function armRest() {
+        clearTimeout(cam.rest);
+        cam.rest = cam.stream ? setTimeout(restCamera, CAM_REST) : 0;
     }
 
     function startCamera() {
@@ -789,7 +810,9 @@
         cam.starting = true;
         navigator.mediaDevices.getUserMedia({
             audio: false,
-            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
+            // 20 images par seconde suffisent pour viser une carte posée : un tiers de travail en moins
+            // pour le capteur et l'affichage.
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 20 } }
         }).then(function (stream) {
             cam.starting = false;
             if (view !== 'test' || !current || step !== 'read' || document.hidden) {
@@ -837,8 +860,10 @@
         video.srcObject = stream;
         var p = video.play();
         if (p && p.catch) p.catch(function () { /* relancé au prochain geste */ });
-        cancelAnimationFrame(cam.raf);
-        cam.raf = requestAnimationFrame(loop);
+        clearTimeout(cam.timer);
+        cam.pace = FRAME_EVERY;
+        cam.timer = setTimeout(loop, FRAME_EVERY);
+        armRest();
     }
 
     function applyCam(settings) {
@@ -847,8 +872,9 @@
     }
 
     function stopCamera() {
-        cancelAnimationFrame(cam.raf);
-        cam.raf = 0;
+        clearTimeout(cam.timer);
+        clearTimeout(cam.rest);
+        cam.timer = cam.rest = 0;
         clearInterval(cam.demoTimer);
         if (cam.stream) cam.stream.getTracks().forEach(function (t) { t.stop(); });
         cam.stream = null;
@@ -857,10 +883,12 @@
         if (video) video.srcObject = null;
     }
 
-    function loop(ts) {
-        cam.raf = requestAnimationFrame(loop);
-        if (ts - cam.last < FRAME_EVERY) return;
-        cam.last = ts;
+    // Une analyse toutes les FRAME_EVERY ms, par minuterie : pas de réveil à chaque rafraîchissement de l'écran
+    // (60 à 120 fois par seconde) pour rien.
+    function loop() {
+        if (!cam.stream) { cam.timer = 0; return; }
+        cam.timer = setTimeout(loop, cam.pace);
+        var ts = performance.now();
         var video = $('[data-video]');
         var vw = video.videoWidth, vh = video.videoHeight;
         if (!vw || !vh || video.readyState < 2) return;
@@ -870,10 +898,15 @@
             var cw = Math.min(vw, vh * CW / CH), ch = cw * CH / CW;
             card.ctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, CW, CH);
             try {
-                onCardFrame(Color.readCard(card.ctx.getImageData(0, 0, CW, CH).data, CW, CH, GUIDE));
-            } catch (e) { /* image pas encore lisible */ }
+                // card.fit : le calage de l'image d'avant, d'où repart la recherche (3 fois moins de calcul)
+                var read = Color.readCard(card.ctx.getImageData(0, 0, CW, CH).data, CW, CH, { cx: GUIDE.cx, cy: GUIDE.cy, s: GUIDE.s, hint: card.fit });
+                card.fit = read.aligned ? read.fit : null;
+                cam.pace = read.aligned ? FRAME_EVERY : FRAME_IDLE;
+                onCardFrame(read);
+            } catch (e) { card.fit = null; /* image pas encore lisible */ }
             return;
         }
+        cam.pace = FRAME_EVERY;
         // Le carré central de l'image : exactement ce que montre la visée.
         var side = Math.min(vw, vh);
         cam.ctx.drawImage(video, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, FRAME, FRAME);
@@ -915,11 +948,11 @@
             : res.share < 0.15 ? 'Vise le liquide, sans reflet'
             : null;
 
-        $('[data-read-swatch]').style.background = hex;
+        if (cam.hex !== hex) { cam.hex = hex; $('[data-read-swatch]').style.background = hex; }
 
         if (calib.on) {
             var okCalib = !problem && steady;
-            tip.textContent = typo(problem || (steady ? 'Stable : capture la case' : 'Ne bouge plus…'));
+            setText(tip, typo(problem || (steady ? 'Stable : capture la case' : 'Ne bouge plus…')));
             tip.classList.toggle('is-warn', !!problem);
             $('[data-cam]').classList.toggle('is-stable', okCalib);
             $('[data-action="calib-capture"]').disabled = !okCalib;
@@ -936,28 +969,29 @@
         var v = valueFromT(test, m.t);
         var value = v.value, lt = v.lt, gt = v.gt;
 
-        tip.textContent = typo(problem || (steady ? 'Lecture stable' : 'Ne bouge plus…'));
+        setText(tip, typo(problem || (steady ? 'Lecture stable' : 'Ne bouge plus…')));
         tip.classList.toggle('is-warn', !!problem);
         $('[data-cam]').classList.toggle('is-stable', ok);
 
         var num = $('[data-read-num]'), st = $('[data-read-state]'), msg = $('[data-read-msg]');
         if (problem && (!res.whiteOk || off)) {
-            num.textContent = '–';
+            setText(num, '–');
             setPin($('[data-aim-scale]'), null);
-            st.textContent = 'en attente';
-            st.className = 'read__state';
-            msg.textContent = '';
+            setText(st, 'en attente');
+            if (st.className !== 'read__state') st.className = 'read__state';
+            setText(msg, '');
             reading = null;
         } else {
             var z = zoneFor(test, value);
-            num.textContent = v.text;
+            setText(num, v.text);
             setPin($('[data-aim-scale]'), m.t);
-            st.textContent = LEVEL_NAME[z.level];
-            st.className = 'read__state is-' + z.level;
-            msg.textContent = calibrated ? z.text : 'Lecture approchée : étalonne ce test (les 3 points, en haut).';
+            setText(st, LEVEL_NAME[z.level]);
+            if (st.className !== 'read__state is-' + z.level) st.className = 'read__state is-' + z.level;
+            setText(msg, calibrated ? z.text : 'Lecture approchée : étalonne ce test (les 3 points, en haut).');
             reading = ok ? { value: value, lt: lt, gt: gt, hex: hex, approx: !calibrated } : null;
         }
-        $('[data-action="save-read"]').disabled = !reading;
+        var saveBtn = $('[data-action="save-read"]');
+        if (saveBtn.disabled !== !reading) saveBtn.disabled = !reading;
     }
 
     // ------------------------------------------------------------------ lecture sur la carte
@@ -975,7 +1009,7 @@
             }
         }
         var vial = res ? res.vial : mid;
-        var at = function (p) { return 'cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '"'; };
+        var at = function (p) { return 'cx="' + p[0].toFixed(0) + '" cy="' + p[1].toFixed(0) + '"'; };
         var html = '';
         for (i = 0; i < N; i++) {
             html += '<circle' + (i === hit ? ' class="is-hit"' : '') + ' ' + at(top[i]) + ' r="' + (i === hit ? r + 6 : r).toFixed(1) + '"/>'
@@ -987,7 +1021,8 @@
         }
         if (!res) html += '<text x="' + GUIDE.cx + '" y="' + (GUIDE.cy + r + 26).toFixed(0) + '">flacon ici</text>';
         var svg = $('[data-card]');
-        svg.innerHTML = html;
+        // (redessiner 18 ronds à chaque image coûte cher : seulement si quelque chose a bougé)
+        if (card.guide !== html) { card.guide = html; svg.innerHTML = html; }
         svg.classList.toggle('is-locked', !!(res && res.aligned));
     }
 
@@ -1014,7 +1049,7 @@
             card.last = null;
             drawGuide(res.aligned ? res : null);
             box.classList.remove('is-stable');
-            tip.textContent = typo(problem);
+            setText(tip, typo(problem));
             tip.classList.toggle('is-warn', res.aligned);
             return;
         }
@@ -1029,7 +1064,7 @@
         var t = sorted[Math.floor(sorted.length / 2)];
         card.last = cardReading(res, t);
         drawGuide(res, card.last.hit);
-        tip.textContent = typo(glare ? 'Reflet sur le flacon : penche un peu le téléphone' : 'Parfait, ne bouge plus…');
+        setText(tip, typo(glare ? 'Reflet sur le flacon : penche un peu le téléphone' : 'Parfait, ne bouge plus…'));
         tip.classList.toggle('is-warn', glare);
         box.classList.add('is-stable');
         if (steady) capture(false);
@@ -1350,7 +1385,7 @@
         'sheet-close': closeSheet,
 
         // lire
-        'cam-retry': function () { stopCamera(); startCamera(); },
+        'cam-retry': function () { stopCamera(); Native.keepAwake(true); requestWake(); startCamera(); },
         torch: function (btn) {
             cam.torch = !cam.torch;
             applyCam({ torch: cam.torch });
@@ -1491,6 +1526,9 @@
             if (update.pendingApk && Native.canInstallPackages()) installPendingUpdate();
         }
     };
+
+    // Un geste pendant la visée repousse la mise en pause de l'appareil photo.
+    document.addEventListener('pointerdown', function () { if (cam.stream) armRest(); }, { passive: true });
 
     // Lire une mesure en touchant sa courbe ; redessiner les courbes quand l'écran change de largeur.
     ['pointerdown', 'pointermove'].forEach(function (type) {

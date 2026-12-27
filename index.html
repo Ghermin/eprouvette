@@ -25,9 +25,11 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="./css/playground.css">
     <link rel="stylesheet" href="./css/app.css">
+    <!-- Les polices ne bloquent pas le premier affichage : la feuille est chargée « pour l'impression », et
+         boot.js la rend active dès qu'elle est là (sans réseau, l'appli s'affiche quand même tout de suite). -->
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" media="print" data-fonts>
     <!-- Avant le rendu : marque l'appli Android et la PWA installée (bandeau du playground caché). -->
     <script src="./js/boot.js"></script>
 </head>

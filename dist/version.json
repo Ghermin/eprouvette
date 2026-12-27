@@ -1,1 +1,1 @@
-{"version":"1.3.0","code":4,"apk":"eprouvette.apk","size":1216570,"date":"2026-12-27","notes":"boutons toujours visibles en bas de l'écran ; courbes dans le suivi ; lecture qui ne dépend plus des reflets sur le flacon"}
+{"version":"1.3.1","code":5,"apk":"eprouvette.apk","size":1217914,"date":"2026-12-27","notes":"Plus rapide et moins gourmande en batterie : lecture de la carte allégée, appareil photo en pause après 2 minutes sans geste, ouverture immédiate."}

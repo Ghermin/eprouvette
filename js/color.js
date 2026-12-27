@@ -343,7 +343,7 @@
     // Lit une image RVBA (w × h) où la carte est à peu près calée sur le gabarit : o.cx, o.cy = centre
     // attendu du rond du milieu de la rangée A, o.s = pas attendu en pixels. o.vial force le rond du flacon.
     // Cherche le calage exact autour du gabarit (décalage, échelle), repère le flacon, compare.
-    function readCard(data, w, h, o) {
+    function readCardAt(data, w, h, o) {
         var N = CARD.fields, mid = (N - 1) / 2;
         var best = null, i;
         // Où tombent les 9 cases et les 9 ronds pour un décalage, une échelle et une inclinaison donnés
@@ -372,12 +372,21 @@
             if (!best || score < best.score) best = { score: score, g: g, dx: dx, dy: dy, scale: scale, rot: rot };
         };
         var a, b, c, t;
-        // d'abord à grands pas autour du gabarit (± un tiers de case, ± 10 % de taille, ± 4°)…
-        for (t = -0.07; t <= 0.071; t += 0.07) for (c = 0.9; c <= 1.101; c += 0.1) for (b = -0.36; b <= 0.361; b += 0.12) for (a = -0.36; a <= 0.361; a += 0.12) tryAt(a, b, c, t);
-        // …puis finement autour du meilleur
-        var coarse = best;
-        for (t = -0.035; t <= 0.036; t += 0.035) for (c = -0.04; c <= 0.041; c += 0.04) for (b = -0.06; b <= 0.061; b += 0.03) for (a = -0.06; a <= 0.061; a += 0.03) {
-            tryAt(coarse.dx + a, coarse.dy + b, coarse.scale + c, coarse.rot + t);
+        // Affine autour d'un calage : ± 2 pas fins en décalage, ± 1 en taille et en inclinaison.
+        var refine = function (from) {
+            for (t = -0.035; t <= 0.036; t += 0.035) for (c = -0.04; c <= 0.041; c += 0.04) for (b = -0.06; b <= 0.061; b += 0.03) for (a = -0.06; a <= 0.061; a += 0.03) {
+                tryAt(from.dx + a, from.dy + b, from.scale + c, from.rot + t);
+            }
+        };
+        if (o.hint) {
+            // Suivi : la carte a peu bougé depuis l'image d'avant, on ne cherche qu'autour de son calage (3 fois
+            // moins de calcul). Si elle n'y est plus, read() le voit et on reprend la recherche complète.
+            refine(o.hint);
+        } else {
+            // d'abord à grands pas autour du gabarit (± un tiers de case, ± 10 % de taille, ± 4°)…
+            for (t = -0.07; t <= 0.071; t += 0.07) for (c = 0.9; c <= 1.101; c += 0.1) for (b = -0.36; b <= 0.361; b += 0.12) for (a = -0.36; a <= 0.361; a += 0.12) tryAt(a, b, c, t);
+            // …puis finement autour du meilleur
+            refine(best);
         }
 
         var s = best.g.s, top = best.g.top, bottom = best.g.bottom;
@@ -427,7 +436,8 @@
         if (o.force && vial < 0) vial = mid;
         var out = {
             s: s, top: top, bottom: bottom, aligned: aligned, vial: vial,
-            labs: labs, sample: null, share: 0, t: null, d: null, clipped: whiteLevel > 0.97
+            labs: labs, sample: null, share: 0, t: null, d: null, clipped: whiteLevel > 0.97,
+            fit: { dx: best.dx, dy: best.dy, scale: best.scale, rot: best.rot }
         };
         if ((aligned || o.force) && vial >= 0 && labs.every(Boolean)) {
             // Le liquide : la couleur dominante du rond, pas un point précis (reflets, bord du verre).
@@ -441,6 +451,16 @@
             }
         }
         return out;
+    }
+
+    // o.hint (facultatif) : le calage renvoyé par la lecture de l'image précédente (res.fit).
+    function readCard(data, w, h, o) {
+        if (o.hint) {
+            var quick = readCardAt(data, w, h, o);
+            if (quick.aligned) return quick;
+            o = { cx: o.cx, cy: o.cy, s: o.s, vial: o.vial, force: o.force };
+        }
+        return readCardAt(data, w, h, o);
     }
 
     return {
